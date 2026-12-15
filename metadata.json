@@ -1,0 +1,6 @@
+{
+  "name": "GigForge",
+  "description": "AI-powered Upwork growth agent for market analysis, high-converting gig creation, digital product building, and automated client chat.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

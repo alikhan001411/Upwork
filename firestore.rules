@@ -1,0 +1,267 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Hardened Helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isStringList(val, maxItems, maxItemLen) {
+      return val is list &&
+             val.size() <= maxItems &&
+             (val.size() == 0 || (val[0] is string && val[0].size() <= maxItemLen));
+    }
+
+    // 1. Market Analyses
+    function isValidMarketAnalysis(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.niche is string && data.niche.size() >= 1 && data.niche.size() <= 120 &&
+             (!('targetAudience' in data) || (data.targetAudience is string && data.targetAudience.size() <= 240)) &&
+             data.demandScore is int && data.demandScore >= 0 && data.demandScore <= 100 &&
+             data.competitionLevel in ['LOW', 'MEDIUM', 'HIGH'] &&
+             (!('avgHourlyRate' in data) || (data.avgHourlyRate is string && data.avgHourlyRate.size() <= 60)) &&
+             (!('avgProjectBudget' in data) || (data.avgProjectBudget is string && data.avgProjectBudget.size() <= 60)) &&
+             data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 2000 &&
+             (!('painPoints' in data) || isStringList(data.painPoints, 10, 300)) &&
+             (!('winningAngles' in data) || isStringList(data.winningAngles, 10, 300)) &&
+             (!('marketingHooks' in data) || isStringList(data.marketingHooks, 10, 300)) &&
+             (!('recommendedKeywords' in data) || isStringList(data.recommendedKeywords, 15, 80)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/market_analyses/{analysisId} {
+      allow get: if isOwner(userId) && isValidId(analysisId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(analysisId) &&
+                       incoming().keys().hasAll(['userId', 'niche', 'demandScore', 'competitionLevel', 'summary', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'niche', 'targetAudience', 'demandScore', 'competitionLevel',
+                         'avgHourlyRate', 'avgProjectBudget', 'summary', 'painPoints',
+                         'winningAngles', 'marketingHooks', 'recommendedKeywords',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidMarketAnalysis(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(analysisId) &&
+                       isValidMarketAnalysis(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'niche', 'targetAudience', 'demandScore', 'competitionLevel',
+                         'avgHourlyRate', 'avgProjectBudget', 'summary', 'painPoints',
+                         'winningAngles', 'marketingHooks', 'recommendedKeywords', 'updatedAt'
+                       ]);
+      allow delete: if isOwner(userId) && isValidId(analysisId);
+    }
+
+    // 2. Upwork Gigs
+    function isValidUpworkGig(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             (!('analysisId' in data) || (data.analysisId is string && data.analysisId.size() <= 128)) &&
+             data.title is string && data.title.size() >= 3 && data.title.size() <= 160 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 100 &&
+             data.hookLine is string && data.hookLine.size() >= 1 && data.hookLine.size() <= 400 &&
+             data.description is string && data.description.size() >= 1 && data.description.size() <= 6000 &&
+             (!('deliverables' in data) || isStringList(data.deliverables, 12, 300)) &&
+             (!('seoTags' in data) || isStringList(data.seoTags, 15, 60)) &&
+             data.starterPriceUsd is int && data.starterPriceUsd >= 0 && data.starterPriceUsd <= 100000 &&
+             data.standardPriceUsd is int && data.standardPriceUsd >= 0 && data.standardPriceUsd <= 100000 &&
+             data.premiumPriceUsd is int && data.premiumPriceUsd >= 0 && data.premiumPriceUsd <= 100000 &&
+             data.deliveryDays is int && data.deliveryDays >= 1 && data.deliveryDays <= 365 &&
+             data.conversionScore is int && data.conversionScore >= 0 && data.conversionScore <= 100 &&
+             (!('ctaText' in data) || (data.ctaText is string && data.ctaText.size() <= 400)) &&
+             data.status in ['DRAFT', 'PUBLISHED', 'ARCHIVED'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/gigs/{gigId} {
+      allow get: if isOwner(userId) && isValidId(gigId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(gigId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'title', 'category', 'hookLine', 'description',
+                         'starterPriceUsd', 'standardPriceUsd', 'premiumPriceUsd',
+                         'deliveryDays', 'conversionScore', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'analysisId', 'title', 'category', 'hookLine', 'description',
+                         'deliverables', 'seoTags', 'starterPriceUsd', 'standardPriceUsd',
+                         'premiumPriceUsd', 'deliveryDays', 'conversionScore', 'ctaText',
+                         'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUpworkGig(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(gigId) &&
+                       isValidUpworkGig(incoming(), userId) &&
+                       existing().status != 'ARCHIVED' &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action 1: Update status (publish / archive)
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+                         // Action 2: Edit gig copy & pricing
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'category', 'hookLine', 'description', 'deliverables',
+                           'seoTags', 'starterPriceUsd', 'standardPriceUsd', 'premiumPriceUsd',
+                           'deliveryDays', 'conversionScore', 'ctaText', 'updatedAt'
+                         ])
+                       );
+      allow delete: if isOwner(userId) && isValidId(gigId);
+    }
+
+    // 3. Digital Products
+    function isValidDigitalProduct(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 180 &&
+             data.productType is string && data.productType.size() >= 1 && data.productType.size() <= 80 &&
+             (!('targetClient' in data) || (data.targetClient is string && data.targetClient.size() <= 200)) &&
+             (!('summary' in data) || (data.summary is string && data.summary.size() <= 1000)) &&
+             data.fullContent is string && data.fullContent.size() >= 1 && data.fullContent.size() <= 40000 &&
+             (!('highlights' in data) || isStringList(data.highlights, 12, 300)) &&
+             data.suggestedPriceUsd is int && data.suggestedPriceUsd >= 0 && data.suggestedPriceUsd <= 100000 &&
+             (!('sourceThreadId' in data) || (data.sourceThreadId is string && data.sourceThreadId.size() <= 128)) &&
+             data.status in ['READY', 'DELIVERED'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/products/{productId} {
+      allow get: if isOwner(userId) && isValidId(productId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(productId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'title', 'productType', 'fullContent',
+                         'suggestedPriceUsd', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'title', 'productType', 'targetClient', 'summary',
+                         'fullContent', 'highlights', 'suggestedPriceUsd',
+                         'sourceThreadId', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidDigitalProduct(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(productId) &&
+                       isValidDigitalProduct(incoming(), userId) &&
+                       existing().status != 'DELIVERED' &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action 1: Mark delivered
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+                         // Action 2: Refine product content
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'productType', 'targetClient', 'summary',
+                           'fullContent', 'highlights', 'suggestedPriceUsd', 'updatedAt'
+                         ])
+                       );
+      allow delete: if isOwner(userId) && isValidId(productId);
+    }
+
+    // 4. Client Conversation Threads
+    function isValidClientThread(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 120 &&
+             (!('gigTitle' in data) || (data.gigTitle is string && data.gigTitle.size() <= 180)) &&
+             (!('clientRequirementSummary' in data) || (data.clientRequirementSummary is string && data.clientRequirementSummary.size() <= 1200)) &&
+             (!('lastMessage' in data) || (data.lastMessage is string && data.lastMessage.size() <= 1200)) &&
+             data.stage in ['DISCOVERY', 'PROPOSAL_SENT', 'PRODUCT_READY', 'CLOSED'] &&
+             data.autoBuildTriggered is bool &&
+             (!('linkedProductId' in data) || (data.linkedProductId is string && data.linkedProductId.size() <= 128)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/client_threads/{threadId} {
+      allow get: if isOwner(userId) && isValidId(threadId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(threadId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'clientName', 'stage', 'autoBuildTriggered',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'clientName', 'gigTitle', 'clientRequirementSummary',
+                         'lastMessage', 'stage', 'autoBuildTriggered', 'linkedProductId',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidClientThread(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(threadId) &&
+                       isValidClientThread(incoming(), userId) &&
+                       existing().stage != 'CLOSED' &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action 1: Update conversation state & message preview
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'clientRequirementSummary', 'lastMessage', 'stage', 'updatedAt'
+                         ]) ||
+                         // Action 2: Link auto-built product
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'clientRequirementSummary', 'lastMessage', 'stage',
+                           'autoBuildTriggered', 'linkedProductId', 'updatedAt'
+                         ]) ||
+                         // Action 3: Close thread
+                         (incoming().stage == 'CLOSED' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'updatedAt']))
+                       );
+      allow delete: if isOwner(userId) && isValidId(threadId);
+
+      // 5. Thread Messages Subcollection
+      function isValidChatMessage(data, userId, threadId) {
+        return data.userId is string && data.userId == userId &&
+               data.threadId is string && data.threadId == threadId &&
+               data.sender in ['CLIENT', 'AGENT', 'SYSTEM'] &&
+               data.text is string && data.text.size() >= 1 && data.text.size() <= 12000 &&
+               (!('generatedProductId' in data) || (data.generatedProductId is string && data.generatedProductId.size() <= 128)) &&
+               (!('generatedProductTitle' in data) || (data.generatedProductTitle is string && data.generatedProductTitle.size() <= 180)) &&
+               data.createdAt is timestamp && data.createdAt <= request.time;
+      }
+
+      match /messages/{messageId} {
+        allow get: if isOwner(userId) && isValidId(threadId) && isValidId(messageId);
+        allow list: if isOwner(userId) && isValidId(threadId);
+        allow create: if isOwner(userId) &&
+                         isValidId(threadId) &&
+                         isValidId(messageId) &&
+                         incoming().keys().hasAll(['userId', 'threadId', 'sender', 'text', 'createdAt']) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'threadId', 'sender', 'text',
+                           'generatedProductId', 'generatedProductTitle', 'createdAt'
+                         ]) &&
+                         isValidChatMessage(incoming(), userId, threadId) &&
+                         exists(/databases/$(database)/documents/users/$(userId)/client_threads/$(threadId));
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(threadId) && isValidId(messageId);
+      }
+    }
+  }
+}

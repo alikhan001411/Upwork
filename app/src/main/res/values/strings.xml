@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">GigForge</string>
+    <string name="tagline">Autonomous Upwork Growth &amp; Product Agent</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="sign_out">Sign out</string>
+    <string name="nav_market">Market</string>
+    <string name="nav_gigs">Gigs</string>
+    <string name="nav_products">Products</string>
+    <string name="nav_chats">Client AI</string>
+    <string name="cd_hero_banner">Market intelligence radar banner</string>
+    <string name="cd_agent_avatar">GigForge AI Agent avatar</string>
+    <string name="cd_product_studio">Product creation studio illustration</string>
+    <string name="cd_copy_text">Copy to clipboard</string>
+    <string name="cd_delete_item">Delete item</string>
+    <string name="cd_send_message">Send message</string>
+</resources>
