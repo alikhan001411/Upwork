@@ -21,20 +21,21 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Set up Android SDK & Accept Licenses
+      - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
       - name: Accept Android SDK Licenses
         run: |
-          SDK_BIN="${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager"
-          if [ -x "$SDK_BIN" ]; then
-            yes | "$SDK_BIN" --licenses > /dev/null 2>&1 || true
-          fi
+          ANDROID_SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          sudo chown -R "$(whoami)" "$ANDROID_SDK_DIR" || true
+          mkdir -p "$ANDROID_SDK_DIR/licenses"
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee" > "$ANDROID_SDK_DIR/licenses/android-sdk-license"
+          printf "\nd56f5187479451eabf01fb78af6dfcb131a6481e" >> "$ANDROID_SDK_DIR/licenses/android-sdk-license"
+          printf "\n84831b9409646a918e30573bab4c9c91346d8abd" > "$ANDROID_SDK_DIR/licenses/android-sdk-preview-license"
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
 
-      - name: Set up Gradle
+      - name: Set up Gradle Cache
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.3.1'
 
       - name: Generate CI debug keystore if missing
         run: |
@@ -54,12 +55,8 @@ jobs:
 
       - name: Build Debug APK
         run: |
-          if [ -f ./gradlew ]; then
-            chmod +x ./gradlew
-            ./gradlew :app:assembleDebug --no-daemon --stacktrace
-          else
-            gradle :app:assembleDebug --no-daemon --stacktrace
-          fi
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -76,4 +73,4 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk GigForge-debug.apk
           gh release create "$TAG" GigForge-debug.apk \
             --title "GigForge APK #${{ github.run_number }}" \
-            --notes "Direct Android APK download. If Google Sign-In asks for SHA-1 registration in Firebase Console, add: ${CI_SHA1}"
+            --notes "Direct Android APK download. CI SHA-1: ${CI_SHA1}"
