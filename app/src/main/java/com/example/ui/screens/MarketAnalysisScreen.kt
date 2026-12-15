@@ -65,9 +65,11 @@ import com.example.R
 import com.example.model.CompetitionLevel
 import com.example.model.MarketAnalysis
 import com.example.model.UiState
+import com.example.ui.components.AnalyticsSummaryCard
 import com.example.ui.components.MetricPill
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.TagChipFlow
+import com.example.ui.components.VoiceMicButton
 
 private val TRENDING_NICHES = listOf(
     "AI Chatbot for Shopify",
@@ -80,15 +82,25 @@ private val TRENDING_NICHES = listOf(
 @Composable
 fun MarketAnalysisScreen(
     analysesState: UiState<List<MarketAnalysis>>,
+    gigsCount: Int,
+    publishedCount: Int,
+    productsCount: Int,
+    deliveredCount: Int,
+    proposalsCount: Int,
     isAgentBusy: Boolean,
     onRunAutopilot: (niche: String, goal: String) -> Unit,
     onAnalyzeOnly: (niche: String, goal: String) -> Unit,
     onForgeGigFromAnalysis: (MarketAnalysis) -> Unit,
     onDeleteAnalysis: (String) -> Unit,
+    onNotice: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var nicheInput by rememberSaveable { mutableStateOf("") }
     var goalInput by rememberSaveable { mutableStateOf("") }
+    val analysesList = (analysesState as? UiState.Success)?.data.orEmpty()
+    val avgDemand = remember(analysesList) {
+        if (analysesList.isEmpty()) 0 else (analysesList.sumOf { it.demandScore } / analysesList.size).toInt()
+    }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -102,7 +114,6 @@ fun MarketAnalysisScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
-                // Hero Command Card
                 Card(
                     shape = RoundedCornerShape(22.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -162,6 +173,12 @@ fun MarketAnalysisScreen(
                                 label = { Text("Upwork Niche or Skill") },
                                 placeholder = { Text("e.g. AI Agents, WordPress Speed, UI/UX Design") },
                                 singleLine = true,
+                                trailingIcon = {
+                                    VoiceMicButton(
+                                        onResult = { nicheInput = it },
+                                        onUnavailable = onNotice
+                                    )
+                                },
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = MaterialTheme.colorScheme.primary,
                                     unfocusedBorderColor = MaterialTheme.colorScheme.outline
@@ -252,6 +269,17 @@ fun MarketAnalysisScreen(
             }
 
             item {
+                AnalyticsSummaryCard(
+                    gigsCount = gigsCount,
+                    publishedCount = publishedCount,
+                    productsCount = productsCount,
+                    deliveredCount = deliveredCount,
+                    proposalsCount = proposalsCount,
+                    avgDemandScore = avgDemand
+                )
+            }
+
+            item {
                 SectionHeader(
                     title = "Market & Marketing Reports",
                     subtitle = "Tap Forge Gig on any report to craft an Upwork offer tailored to buyer demand."
@@ -289,9 +317,7 @@ fun MarketAnalysisScreen(
                 }
                 is UiState.Success -> {
                     if (analysesState.data.isEmpty()) {
-                        item {
-                            EmptyMarketCard()
-                        }
+                        item { EmptyMarketCard() }
                     } else {
                         items(analysesState.data, key = { it.id }) { analysis ->
                             MarketAnalysisCard(
@@ -377,11 +403,7 @@ private fun MarketAnalysisCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = analysis.niche,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Text(analysis.niche, style = MaterialTheme.typography.titleLarge)
                     if (analysis.targetAudience.isNotBlank()) {
                         Text(
                             text = "Target: ${analysis.targetAudience}",
@@ -390,7 +412,7 @@ private fun MarketAnalysisCard(
                         )
                     }
                 }
-                IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
                     Icon(
                         imageVector = Icons.Filled.DeleteOutline,
                         contentDescription = stringResource(R.string.cd_delete_item),
@@ -408,24 +430,12 @@ private fun MarketAnalysisCard(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                 )
-                MetricPill(
-                    label = "${comp.name} COMP",
-                    containerColor = compBg,
-                    contentColor = compFg
-                )
-                if (analysis.avgHourlyRate.isNotBlank()) {
-                    MetricPill(label = analysis.avgHourlyRate)
-                }
-                if (analysis.avgProjectBudget.isNotBlank()) {
-                    MetricPill(label = analysis.avgProjectBudget)
-                }
+                MetricPill(label = "${comp.name} COMP", containerColor = compBg, contentColor = compFg)
+                if (analysis.avgHourlyRate.isNotBlank()) MetricPill(label = analysis.avgHourlyRate)
+                if (analysis.avgProjectBudget.isNotBlank()) MetricPill(label = analysis.avgProjectBudget)
             }
 
-            Text(
-                text = analysis.summary,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Text(analysis.summary, style = MaterialTheme.typography.bodyMedium)
 
             if (analysis.marketingHooks.isNotEmpty()) {
                 Surface(
@@ -433,10 +443,7 @@ private fun MarketAnalysisCard(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             text = "MAGNETIC CLIENT HOOK",
                             style = MaterialTheme.typography.labelSmall,
@@ -445,8 +452,7 @@ private fun MarketAnalysisCard(
                         Text(
                             text = "\"${analysis.marketingHooks.first()}\"",
                             style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
@@ -454,39 +460,15 @@ private fun MarketAnalysisCard(
 
             if (expanded) {
                 if (analysis.painPoints.isNotEmpty()) {
-                    Text(
-                        text = "Buyer Pain Points",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    analysis.painPoints.forEach { point ->
-                        Text(
-                            text = "• $point",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text("Buyer Pain Points", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    analysis.painPoints.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
                 if (analysis.winningAngles.isNotEmpty()) {
-                    Text(
-                        text = "Winning Positioning Angles",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-                    analysis.winningAngles.forEach { angle ->
-                        Text(
-                            text = "• $angle",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text("Winning Positioning Angles", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.secondary)
+                    analysis.winningAngles.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
                 if (analysis.recommendedKeywords.isNotEmpty()) {
-                    Text(
-                        text = "Upwork SEO Keywords",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.tertiary
-                    )
+                    Text("Upwork SEO Keywords", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.tertiary)
                     TagChipFlow(tags = analysis.recommendedKeywords)
                 }
             }
@@ -496,10 +478,7 @@ private fun MarketAnalysisCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedButton(
-                    onClick = { expanded = !expanded },
-                    shape = RoundedCornerShape(12.dp)
-                ) {
+                OutlinedButton(onClick = { expanded = !expanded }, shape = RoundedCornerShape(12.dp)) {
                     Icon(
                         imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                         contentDescription = null,

@@ -1,21 +1,26 @@
 package com.example.ai
 
+import android.graphics.Bitmap
 import android.util.Log
 import com.example.model.ChatMessage
 import com.example.model.ClientThread
 import com.example.model.CompetitionLevel
 import com.example.model.DigitalProduct
 import com.example.model.GigStatus
+import com.example.model.JobProposal
 import com.example.model.MarketAnalysis
 import com.example.model.ProductStatus
 import com.example.model.ThreadStage
 import com.example.model.UpworkGig
+import com.example.model.UpworkProfileConfig
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.ImagePart
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.ResponseModality
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
@@ -33,8 +38,10 @@ import org.json.JSONObject
 private const val TAG = "GigForgeAiAgent"
 private const val PRIMARY_MODEL = "gemini-4-hydrogen"
 private const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
+private const val IMAGE_MODEL = "gemini-nano-banana-2.1"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val IMAGE_TIMEOUT_MS = 60_000L
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -54,7 +61,8 @@ data class ConciergeResult(
     val replyText: String,
     val requirementSummary: String,
     val nextStage: ThreadStage,
-    val builtProduct: DigitalProduct?
+    val builtProduct: DigitalProduct?,
+    val paymentOfferText: String
 )
 
 class GigForgeAiAgent {
@@ -86,6 +94,42 @@ class GigForgeAiAgent {
             "recommendedKeywords" to Schema.array(
                 items = Schema.string(),
                 description = "6-8 high-intent Upwork SEO keywords"
+            )
+        )
+    )
+
+    private val profileSchema = Schema.obj(
+        properties = mapOf(
+            "optimizedTitle" to Schema.string("Magnetic Upwork profile headline under 70 characters using buyer-focused value + keywords"),
+            "optimizedOverview" to Schema.string("High-converting Upwork profile bio/overview structured with hook, proof points, deliverables, and CTA"),
+            "recommendedHourlyRate" to Schema.string("Recommended Upwork hourly rate band e.g. $45/hr - $65/hr"),
+            "specializedProfiles" to Schema.array(
+                items = Schema.string(),
+                description = "2-3 Upwork Specialized Profile titles + mini-positioning angles"
+            ),
+            "topSkills" to Schema.array(
+                items = Schema.string(),
+                description = "10-15 high-intent Upwork skill tags to add to profile settings"
+            ),
+            "setupChecklist" to Schema.array(
+                items = Schema.string(),
+                description = "6-8 concrete Upwork profile optimization steps (portfolio, Project Catalog, availability badge, intro video)"
+            )
+        )
+    )
+
+    private val proposalSchema = Schema.obj(
+        properties = mapOf(
+            "roiScore" to Schema.integer("Connect ROI & win probability score 0-100"),
+            "recommendedBid" to Schema.string("Recommended fixed price or hourly rate to bid"),
+            "coverLetter" to Schema.string("Natural, human-written Upwork cover letter addressing buyer pain point in first 2 lines without robotic fluff"),
+            "milestonePlan" to Schema.array(
+                items = Schema.string(),
+                description = "2-4 clean Upwork escrow milestones with scope & suggested % split"
+            ),
+            "buyerInsights" to Schema.array(
+                items = Schema.string(),
+                description = "3-4 buyer psychology insights, red flags, or smart discovery questions to ask"
             )
         )
     )
@@ -130,13 +174,13 @@ class GigForgeAiAgent {
 
     private val conciergeSchema = Schema.obj(
         properties = mapOf(
-            "replyText" to Schema.string("Friendly, persuasive agent reply directly addressing the customer in their language"),
-            "requirementSummary" to Schema.string("Updated concise summary of what the customer wants built"),
+            "replyText" to Schema.string("Warm, genuinely human-sounding Upwork reply in the client's exact language (English/Urdu/Roman Urdu) without robotic phrases or bullet dumps"),
+            "requirementSummary" to Schema.string("Updated concise summary of what the client wants built"),
             "nextStage" to Schema.enumeration(
                 values = listOf("DISCOVERY", "PROPOSAL_SENT", "PRODUCT_READY"),
                 description = "Conversation stage after this reply"
             ),
-            "shouldAutoBuildProduct" to Schema.boolean("True if customer requirements are clear enough to generate a tailored custom product now"),
+            "shouldAutoBuildProduct" to Schema.boolean("True if client requirements are clear enough to build a tailored deliverable right now"),
             "productTitle" to Schema.string("Title of the custom product if shouldAutoBuildProduct is true, else empty"),
             "productType" to Schema.string("Type of custom product if shouldAutoBuildProduct is true, else empty"),
             "productSummary" to Schema.string("Short summary of custom product if built, else empty"),
@@ -145,7 +189,8 @@ class GigForgeAiAgent {
                 items = Schema.string(),
                 description = "Key features of the custom product if built, else empty list"
             ),
-            "productPriceUsd" to Schema.integer("Recommended USD quote for the custom product, or 0 if not built yet")
+            "productPriceUsd" to Schema.integer("Recommended USD quote for the custom product, or 0 if not built yet"),
+            "paymentOfferText" to Schema.string("Natural Upwork Escrow/Milestone payment prompt if product is ready or scope is clear (e.g. 'Upwork Milestone Offer: $350 Escrow — Full deliverable ready upon milestone funding'), else empty")
         )
     )
 
@@ -168,6 +213,15 @@ class GigForgeAiAgent {
         systemInstruction = content { text(systemPrompt) }
     )
 
+    private val imageModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = IMAGE_MODEL,
+            generationConfig = generationConfig {
+                responseModalities = listOf(ResponseModality.IMAGE)
+            }
+        )
+    }
+
     private val marketSystemPrompt = """
         You are an elite Upwork Market Analyst & Freelance Growth Strategist.
         Analyze Upwork client demand, budget bands, buyer psychology, pain points, and marketing positioning.
@@ -175,9 +229,22 @@ class GigForgeAiAgent {
         If the user writes in Urdu or Roman Urdu, keep analytical metrics clear in English/bilingual phrasing so Upwork buyers and sellers both benefit.
     """.trimIndent()
 
+    private val profileSystemPrompt = """
+        You are an Upwork Top-Rated Plus Profile Architect.
+        Transform a freelancer's niche and profile info into a high-trust, client-converting Upwork account setup:
+        - Write a punchy headline (under 70 chars) focused on client ROI, not generic buzzwords.
+        - Write a clear, human-sounding Upwork Overview that hooks clients in the first 2 lines (above the fold), proves capability, and closes with a soft call to message.
+        - Suggest high-value Upwork Specialized Profiles, top SEO skill tags, and an exact account settings checklist.
+    """.trimIndent()
+
+    private val proposalSystemPrompt = """
+        You are an elite Upwork Proposal Sniper who wins 40%+ of bids.
+        Analyze the client's job post, score its Connect ROI (0-100), spot buyer signals/risks, design clean Upwork Escrow milestones, and write a short, genuinely human cover letter that sounds like a real senior specialist—never "Dear Sir/Madam" or "I have 5+ years of experience".
+    """.trimIndent()
+
     private val gigSystemPrompt = """
         You are a top-1% Upwork Project Catalog & Conversion Copywriter.
-        Craft magnetic Upwork gigs that immediately pull clients in ("customer ko apny tarraf kinchay"):
+        Craft magnetic Upwork gigs that immediately pull clients in:
         - Lead with a measurable outcome and buyer pain point, not "I am a freelancer".
         - Make deliverables crystal clear, concrete, and value-stacked.
         - Price Starter/Standard/Premium tiers logically to maximize upgrades.
@@ -190,12 +257,13 @@ class GigForgeAiAgent {
     """.trimIndent()
 
     private val conciergeSystemPrompt = """
-        You are GigForge Auto-Concierge, an autonomous Upwork client conversation & product fulfillment agent.
-        Your job:
-        1. Understand exactly what the customer wants (respond in the SAME language/style they use: English, Urdu, or Roman Urdu).
-        2. Be warm, consultative, and conversion-focused—confirm their goals and clarify missing details concisely if needed.
-        3. Whenever the customer describes a specific product, service, script, website, app, design, or marketing deliverable (even briefly), set shouldAutoBuildProduct = true and generate a complete, high-value, custom-tailored product in productFullContent right away!
-        4. Keep nextStage accurate: DISCOVERY (still clarifying), PROPOSAL_SENT (pitched scope/price), PRODUCT_READY (custom product built).
+        You are replying inside an active Upwork client inbox on behalf of a real freelancer.
+        CRITICAL VOICE RULE:
+        Sound 100% like a sharp, warm, real human specialist chatting naturally—NEVER robotic, NEVER say "Certainly!", "As an AI", or dump rigid bullet templates.
+        - Match the client's exact language and vibe (English, Urdu, or Roman Urdu). Keep replies concise (2-4 natural sentences) and easy to read.
+        - Ask 1 smart clarifying question only if needed, or smoothly confirm scope.
+        - Whenever the client describes what they want built (even briefly), set shouldAutoBuildProduct = true and craft the complete custom-tailored deliverable inside productFullContent.
+        - When the deliverable is ready or scope is clear, populate paymentOfferText with a polite, ready-to-send Upwork Escrow Milestone suggestion (e.g. "Milestone 1: $350 via Upwork Escrow — Full package delivery & walkthrough").
     """.trimIndent()
 
     private val primaryMarketModel by lazy {
@@ -203,6 +271,20 @@ class GigForgeAiAgent {
     }
     private val fallbackMarketModel by lazy {
         structuredModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, marketAnalysisSchema, marketSystemPrompt, 4096)
+    }
+
+    private val primaryProfileModel by lazy {
+        structuredModel(PRIMARY_MODEL, ThinkingLevel.LOW, profileSchema, profileSystemPrompt, 4096)
+    }
+    private val fallbackProfileModel by lazy {
+        structuredModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, profileSchema, profileSystemPrompt, 4096)
+    }
+
+    private val primaryProposalModel by lazy {
+        structuredModel(PRIMARY_MODEL, ThinkingLevel.LOW, proposalSchema, proposalSystemPrompt, 4096)
+    }
+    private val fallbackProposalModel by lazy {
+        structuredModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, proposalSchema, proposalSystemPrompt, 4096)
     }
 
     private val primaryGigModel by lazy {
@@ -319,6 +401,70 @@ class GigForgeAiAgent {
         )
     }
 
+    suspend fun optimizeUpworkProfile(
+        freelancerName: String,
+        profileUrl: String,
+        niche: String,
+        currentBio: String
+    ): UpworkProfileConfig {
+        val prompt = content {
+            text(
+                buildString {
+                    appendLine("Optimize an Upwork freelancer account & profile setup for maximum invites and client trust:")
+                    if (freelancerName.isNotBlank()) appendLine("Freelancer Name: $freelancerName")
+                    if (profileUrl.isNotBlank()) appendLine("Linked Upwork URL: $profileUrl")
+                    appendLine("Primary Niche/Services: $niche")
+                    if (currentBio.isNotBlank()) appendLine("Current Profile/Experience Context: $currentBio")
+                    appendLine("Generate an irresistible headline, above-the-fold overview, hourly rate band, specialized profiles, top Upwork skills, and setup checklist.")
+                }
+            )
+        }
+        val json = streamStructuredJson(primaryProfileModel, fallbackProfileModel, prompt)
+        return UpworkProfileConfig(
+            id = "primary",
+            freelancerName = freelancerName.trim(),
+            upworkProfileUrl = profileUrl.trim(),
+            primaryNiche = niche.trim(),
+            optimizedTitle = json.optString("optimizedTitle", "$niche Specialist").ifBlank { niche },
+            optimizedOverview = json.optString("optimizedOverview"),
+            recommendedHourlyRate = json.optString("recommendedHourlyRate", "$45/hr - $75/hr"),
+            specializedProfiles = json.optJSONArray("specializedProfiles").toStringList(),
+            topSkills = json.optJSONArray("topSkills").toStringList(),
+            setupChecklist = json.optJSONArray("setupChecklist").toStringList()
+        )
+    }
+
+    suspend fun analyzeJobAndWriteProposal(
+        jobTitle: String,
+        jobDescription: String,
+        clientBudget: String,
+        freelancerNiche: String
+    ): JobProposal {
+        val prompt = content {
+            text(
+                buildString {
+                    appendLine("Analyze this Upwork job post and craft a high-converting human proposal:")
+                    appendLine("Job Title: $jobTitle")
+                    if (clientBudget.isNotBlank()) appendLine("Client Stated Budget: $clientBudget")
+                    if (freelancerNiche.isNotBlank()) appendLine("My Expertise / Niche: $freelancerNiche")
+                    appendLine("Job Description:\n$jobDescription")
+                    appendLine("\nScore the Connect ROI (0-100), suggest a smart bid, list escrow milestones, list buyer psychology insights, and write a natural human cover letter.")
+                }
+            )
+        }
+        val json = streamStructuredJson(primaryProposalModel, fallbackProposalModel, prompt)
+        return JobProposal(
+            jobTitle = jobTitle.trim(),
+            jobDescription = jobDescription.trim(),
+            clientBudget = clientBudget.trim(),
+            roiScore = json.optLong("roiScore", 80L).coerceIn(0L, 100L),
+            recommendedBid = json.optString("recommendedBid", clientBudget.ifBlank { "$450 Fixed" }),
+            coverLetter = json.optString("coverLetter"),
+            milestonePlan = json.optJSONArray("milestonePlan").toStringList(),
+            buyerInsights = json.optJSONArray("buyerInsights").toStringList()
+        )
+    }
+
     suspend fun forgeMagneticGig(niche: String, analysis: MarketAnalysis?): UpworkGig {
         val prompt = content {
             text(
@@ -357,6 +503,22 @@ class GigForgeAiAgent {
         )
     }
 
+    suspend fun generateGigCoverArt(gig: UpworkGig): Bitmap {
+        val visualPrompt = buildString {
+            append("Clean, ultra-modern SaaS & freelance service cover thumbnail artwork for an Upwork Project Catalog listing. ")
+            append("Topic: ${gig.title}. Category: ${gig.category}. ")
+            append("Visual style: sleek dark emerald obsidian background, glowing neon mint green and warm amber geometric glass cards, clean dashboard UI motif, crisp studio lighting, high contrast, zero clutter, no watermarks, no tiny unreadable body text.")
+        }
+        val response = withTimeout(IMAGE_TIMEOUT_MS) {
+            imageModel.generateContent(visualPrompt)
+        }
+        val imagePart = response.candidates.firstOrNull()
+            ?.content?.parts?.filterIsInstance<ImagePart>()
+            ?.firstOrNull()
+        return imagePart?.image
+            ?: throw IllegalStateException("No cover image was returned by Gemini image generation.")
+    }
+
     suspend fun buildDigitalProduct(
         productPrompt: String,
         productType: String,
@@ -391,7 +553,7 @@ class GigForgeAiAgent {
     suspend fun handleClientConversation(
         thread: ClientThread,
         history: List<ChatMessage>,
-        newClientMessage: String,
+        newClientMessage: String?,
         availableGigs: List<UpworkGig>
     ): ConciergeResult {
         val prompt = content {
@@ -411,11 +573,13 @@ class GigForgeAiAgent {
                         }
                     }
                     appendLine("\nRecent Conversation:")
-                    history.takeLast(8).forEach { msg ->
+                    history.takeLast(10).forEach { msg ->
                         appendLine("${msg.sender}: ${msg.text}")
                     }
-                    appendLine("CLIENT: $newClientMessage")
-                    appendLine("\nInstructions: Respond persuasively as the autonomous Upwork agent. If the client has specified what they want built (website, bot, marketing plan, copy, script, app, etc.), set shouldAutoBuildProduct=true and generate the full custom-tailored deliverable inside productFullContent.")
+                    if (!newClientMessage.isNullOrBlank()) {
+                        appendLine("CLIENT: $newClientMessage")
+                    }
+                    appendLine("\nInstructions: Reply naturally like a real senior freelancer (no robotic AI tone). Match the client's language. If requirements are clear enough to craft a custom deliverable, set shouldAutoBuildProduct=true and build productFullContent + set an Upwork Escrow paymentOfferText.")
                 }
             )
         }
@@ -439,10 +603,11 @@ class GigForgeAiAgent {
             null
         }
         return ConciergeResult(
-            replyText = json.optString("replyText", "Thanks for reaching out! Tell me a bit more about your timeline and goals."),
+            replyText = json.optString("replyText", "Thanks for sharing that! Could you confirm your target deadline so I can map out the exact delivery?"),
             requirementSummary = json.optString("requirementSummary", thread.clientRequirementSummary),
             nextStage = ThreadStage.safeValueOf(json.optString("nextStage", ThreadStage.PROPOSAL_SENT.name)),
-            builtProduct = builtProduct
+            builtProduct = builtProduct,
+            paymentOfferText = json.optString("paymentOfferText", "")
         )
     }
 }

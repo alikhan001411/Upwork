@@ -7,7 +7,6 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // Reusable Hardened Helpers
     function isSignedIn() {
       return request.auth != null;
     }
@@ -78,7 +77,88 @@ service cloud.firestore {
       allow delete: if isOwner(userId) && isValidId(analysisId);
     }
 
-    // 2. Upwork Gigs
+    // 2. Upwork Profile Optimizer Config
+    function isValidProfileConfig(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             (!('freelancerName' in data) || (data.freelancerName is string && data.freelancerName.size() <= 120)) &&
+             (!('upworkProfileUrl' in data) || (data.upworkProfileUrl is string && data.upworkProfileUrl.size() <= 400)) &&
+             data.primaryNiche is string && data.primaryNiche.size() >= 1 && data.primaryNiche.size() <= 120 &&
+             data.optimizedTitle is string && data.optimizedTitle.size() >= 1 && data.optimizedTitle.size() <= 160 &&
+             data.optimizedOverview is string && data.optimizedOverview.size() >= 1 && data.optimizedOverview.size() <= 6000 &&
+             (!('recommendedHourlyRate' in data) || (data.recommendedHourlyRate is string && data.recommendedHourlyRate.size() <= 60)) &&
+             (!('specializedProfiles' in data) || isStringList(data.specializedProfiles, 8, 200)) &&
+             (!('topSkills' in data) || isStringList(data.topSkills, 20, 80)) &&
+             (!('setupChecklist' in data) || isStringList(data.setupChecklist, 12, 300)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/profile_config/{configId} {
+      allow get: if isOwner(userId) && isValidId(configId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(configId) &&
+                       incoming().keys().hasAll(['userId', 'primaryNiche', 'optimizedTitle', 'optimizedOverview', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'freelancerName', 'upworkProfileUrl', 'primaryNiche',
+                         'optimizedTitle', 'optimizedOverview', 'recommendedHourlyRate',
+                         'specializedProfiles', 'topSkills', 'setupChecklist',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidProfileConfig(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(configId) &&
+                       isValidProfileConfig(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'freelancerName', 'upworkProfileUrl', 'primaryNiche',
+                         'optimizedTitle', 'optimizedOverview', 'recommendedHourlyRate',
+                         'specializedProfiles', 'topSkills', 'setupChecklist', 'updatedAt'
+                       ]);
+      allow delete: if isOwner(userId) && isValidId(configId);
+    }
+
+    // 3. Upwork Job Proposals
+    function isValidJobProposal(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.jobTitle is string && data.jobTitle.size() >= 1 && data.jobTitle.size() <= 200 &&
+             data.jobDescription is string && data.jobDescription.size() >= 1 && data.jobDescription.size() <= 8000 &&
+             (!('clientBudget' in data) || (data.clientBudget is string && data.clientBudget.size() <= 80)) &&
+             data.roiScore is int && data.roiScore >= 0 && data.roiScore <= 100 &&
+             (!('recommendedBid' in data) || (data.recommendedBid is string && data.recommendedBid.size() <= 80)) &&
+             data.coverLetter is string && data.coverLetter.size() >= 1 && data.coverLetter.size() <= 8000 &&
+             (!('milestonePlan' in data) || isStringList(data.milestonePlan, 10, 300)) &&
+             (!('buyerInsights' in data) || isStringList(data.buyerInsights, 10, 300)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/proposals/{proposalId} {
+      allow get: if isOwner(userId) && isValidId(proposalId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(proposalId) &&
+                       incoming().keys().hasAll(['userId', 'jobTitle', 'jobDescription', 'roiScore', 'coverLetter', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'jobTitle', 'jobDescription', 'clientBudget',
+                         'roiScore', 'recommendedBid', 'coverLetter',
+                         'milestonePlan', 'buyerInsights', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidJobProposal(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(proposalId) &&
+                       isValidJobProposal(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'jobTitle', 'jobDescription', 'clientBudget', 'roiScore',
+                         'recommendedBid', 'coverLetter', 'milestonePlan', 'buyerInsights', 'updatedAt'
+                       ]);
+      allow delete: if isOwner(userId) && isValidId(proposalId);
+    }
+
+    // 4. Upwork Gigs
     function isValidUpworkGig(data, userId) {
       return data.userId is string && data.userId == userId &&
              (!('analysisId' in data) || (data.analysisId is string && data.analysisId.size() <= 128)) &&
@@ -123,9 +203,7 @@ service cloud.firestore {
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
                        (
-                         // Action 1: Update status (publish / archive)
                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
-                         // Action 2: Edit gig copy & pricing
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'title', 'category', 'hookLine', 'description', 'deliverables',
                            'seoTags', 'starterPriceUsd', 'standardPriceUsd', 'premiumPriceUsd',
@@ -135,7 +213,7 @@ service cloud.firestore {
       allow delete: if isOwner(userId) && isValidId(gigId);
     }
 
-    // 3. Digital Products
+    // 5. Digital Products
     function isValidDigitalProduct(data, userId) {
       return data.userId is string && data.userId == userId &&
              data.title is string && data.title.size() >= 2 && data.title.size() <= 180 &&
@@ -173,9 +251,7 @@ service cloud.firestore {
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
                        (
-                         // Action 1: Mark delivered
                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
-                         // Action 2: Refine product content
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'title', 'productType', 'targetClient', 'summary',
                            'fullContent', 'highlights', 'suggestedPriceUsd', 'updatedAt'
@@ -184,7 +260,7 @@ service cloud.firestore {
       allow delete: if isOwner(userId) && isValidId(productId);
     }
 
-    // 4. Client Conversation Threads
+    // 6. Client Conversation Threads (with Human Takeover vs AI Auto mode)
     function isValidClientThread(data, userId) {
       return data.userId is string && data.userId == userId &&
              data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 120 &&
@@ -192,6 +268,7 @@ service cloud.firestore {
              (!('clientRequirementSummary' in data) || (data.clientRequirementSummary is string && data.clientRequirementSummary.size() <= 1200)) &&
              (!('lastMessage' in data) || (data.lastMessage is string && data.lastMessage.size() <= 1200)) &&
              data.stage in ['DISCOVERY', 'PROPOSAL_SENT', 'PRODUCT_READY', 'CLOSED'] &&
+             data.controlMode in ['AI_AUTO', 'HUMAN_MANUAL'] &&
              data.autoBuildTriggered is bool &&
              (!('linkedProductId' in data) || (data.linkedProductId is string && data.linkedProductId.size() <= 128)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
@@ -204,12 +281,12 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
                        isValidId(threadId) &&
                        incoming().keys().hasAll([
-                         'userId', 'clientName', 'stage', 'autoBuildTriggered',
+                         'userId', 'clientName', 'stage', 'controlMode', 'autoBuildTriggered',
                          'createdAt', 'updatedAt'
                        ]) &&
                        incoming().keys().hasOnly([
                          'userId', 'clientName', 'gigTitle', 'clientRequirementSummary',
-                         'lastMessage', 'stage', 'autoBuildTriggered', 'linkedProductId',
+                         'lastMessage', 'stage', 'controlMode', 'autoBuildTriggered', 'linkedProductId',
                          'createdAt', 'updatedAt'
                        ]) &&
                        isValidClientThread(incoming(), userId);
@@ -229,20 +306,25 @@ service cloud.firestore {
                            'clientRequirementSummary', 'lastMessage', 'stage',
                            'autoBuildTriggered', 'linkedProductId', 'updatedAt'
                          ]) ||
-                         // Action 3: Close thread
+                         // Action 3: Switch between AI_AUTO and HUMAN_MANUAL
+                         incoming().diff(existing()).affectedKeys().hasOnly(['controlMode', 'updatedAt']) ||
+                         // Action 4: Human manual message update
+                         incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'updatedAt']) ||
+                         // Action 5: Close thread
                          (incoming().stage == 'CLOSED' &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'updatedAt']))
                        );
       allow delete: if isOwner(userId) && isValidId(threadId);
 
-      // 5. Thread Messages Subcollection
+      // 7. Thread Messages Subcollection
       function isValidChatMessage(data, userId, threadId) {
         return data.userId is string && data.userId == userId &&
                data.threadId is string && data.threadId == threadId &&
-               data.sender in ['CLIENT', 'AGENT', 'SYSTEM'] &&
+               data.sender in ['CLIENT', 'AGENT', 'HUMAN', 'SYSTEM'] &&
                data.text is string && data.text.size() >= 1 && data.text.size() <= 12000 &&
                (!('generatedProductId' in data) || (data.generatedProductId is string && data.generatedProductId.size() <= 128)) &&
                (!('generatedProductTitle' in data) || (data.generatedProductTitle is string && data.generatedProductTitle.size() <= 180)) &&
+               (!('paymentOfferText' in data) || (data.paymentOfferText is string && data.paymentOfferText.size() <= 1000)) &&
                data.createdAt is timestamp && data.createdAt <= request.time;
       }
 
@@ -255,7 +337,7 @@ service cloud.firestore {
                          incoming().keys().hasAll(['userId', 'threadId', 'sender', 'text', 'createdAt']) &&
                          incoming().keys().hasOnly([
                            'userId', 'threadId', 'sender', 'text',
-                           'generatedProductId', 'generatedProductTitle', 'createdAt'
+                           'generatedProductId', 'generatedProductTitle', 'paymentOfferText', 'createdAt'
                          ]) &&
                          isValidChatMessage(incoming(), userId, threadId) &&
                          exists(/databases/$(database)/documents/users/$(userId)/client_threads/$(threadId));

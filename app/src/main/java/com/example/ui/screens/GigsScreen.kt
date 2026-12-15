@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,12 +24,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Publish
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -57,7 +61,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -65,20 +72,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.GigStatus
+import com.example.model.ImageGenUiState
 import com.example.model.UiState
 import com.example.model.UpworkGig
 import com.example.ui.components.MetricPill
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.TagChipFlow
+import com.example.ui.components.VoiceMicButton
+import com.example.ui.components.openExternalUrl
+import com.example.util.PdfExporter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GigsScreen(
     gigsState: UiState<List<UpworkGig>>,
+    gigCoverImageState: ImageGenUiState,
     isAgentBusy: Boolean,
     onForgeCustomGig: (String) -> Unit,
     onPublishGig: (String) -> Unit,
     onDeleteGig: (String) -> Unit,
+    onGenerateThumbnail: (UpworkGig) -> Unit,
+    onClearThumbnail: () -> Unit,
     onCopiedNotice: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -87,6 +101,7 @@ fun GigsScreen(
     var customTopic by remember { mutableStateOf("") }
     var inspectedGig by remember { mutableStateOf<UpworkGig?>(null) }
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -118,7 +133,7 @@ fun GigsScreen(
                 item {
                     SectionHeader(
                         title = "Magnetic Upwork Gigs",
-                        subtitle = "Conversion-engineered offers designed to attract buyers and maximize Project Catalog clicks."
+                        subtitle = "Conversion-engineered offers with AI cover art ready to publish on Upwork Project Catalog."
                     )
                 }
 
@@ -140,12 +155,7 @@ fun GigsScreen(
                 when (gigsState) {
                     is UiState.Loading -> {
                         item {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(32.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
+                            Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                                 CircularProgressIndicator()
                             }
                         }
@@ -170,14 +180,15 @@ fun GigsScreen(
                             selectedFilter == "ALL" || GigStatus.safeValueOf(gig.status).name == selectedFilter
                         }
                         if (filtered.isEmpty()) {
-                            item {
-                                EmptyGigsCard(onCreateClick = { showCreateDialog = true })
-                            }
+                            item { EmptyGigsCard(onCreateClick = { showCreateDialog = true }) }
                         } else {
                             items(filtered, key = { it.id }) { gig ->
                                 GigCard(
                                     gig = gig,
-                                    onInspect = { inspectedGig = gig },
+                                    onInspect = {
+                                        onClearThumbnail()
+                                        inspectedGig = gig
+                                    },
                                     onPublish = { onPublishGig(gig.id) },
                                     onCopy = {
                                         clipboard.setText(AnnotatedString(formatGigForUpwork(gig)))
@@ -209,6 +220,12 @@ fun GigsScreen(
                         onValueChange = { customTopic = it },
                         label = { Text("Service / Skill Topic") },
                         placeholder = { Text("e.g. Custom AI Voice Agent for Real Estate") },
+                        trailingIcon = {
+                            VoiceMicButton(
+                                onResult = { customTopic = it },
+                                onUnavailable = onCopiedNotice
+                            )
+                        },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -229,9 +246,7 @@ fun GigsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showCreateDialog = false }) {
-                    Text("Cancel")
-                }
+                TextButton(onClick = { showCreateDialog = false }) { Text("Cancel") }
             }
         )
     }
@@ -248,7 +263,7 @@ fun GigsScreen(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -267,11 +282,7 @@ fun GigsScreen(
                     )
                 }
 
-                Text(
-                    text = gig.title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                Text(gig.title, style = MaterialTheme.typography.headlineSmall)
 
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant,
@@ -287,37 +298,26 @@ fun GigsScreen(
                     )
                 }
 
-                Text(
-                    text = "Upwork Description",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = gig.description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                GigCoverArtSection(
+                    gig = gig,
+                    imageState = gigCoverImageState,
+                    onGenerate = { onGenerateThumbnail(gig) },
+                    onShareBitmap = { bmp ->
+                        PdfExporter.shareBitmap(context, bmp, gig.title)
+                            .onFailure { onCopiedNotice(it.localizedMessage ?: "Failed to share image") }
+                    }
                 )
 
+                Text("Upwork Description", style = MaterialTheme.typography.titleSmall)
+                Text(gig.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
                 if (gig.deliverables.isNotEmpty()) {
-                    Text(
-                        text = "Included Deliverables",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Text("Included Deliverables", style = MaterialTheme.typography.titleSmall)
                     gig.deliverables.forEach { item ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Filled.CheckCircle,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
+                            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = item,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                            Text(item, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
@@ -325,22 +325,15 @@ fun GigsScreen(
                 TierStrip(gig)
 
                 if (gig.ctaText.isNotBlank()) {
-                    Text(
-                        text = "Closing CTA: ${gig.ctaText}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
+                    Text("Closing CTA: ${gig.ctaText}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                 }
-
                 if (gig.seoTags.isNotEmpty()) {
                     TagChipFlow(tags = gig.seoTags)
                 }
 
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp, bottom = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
                         onClick = {
@@ -351,23 +344,116 @@ fun GigsScreen(
                     ) {
                         Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Copy Listing")
+                        Text("Copy")
                     }
-
-                    if (GigStatus.safeValueOf(gig.status) == GigStatus.DRAFT) {
-                        Button(
-                            onClick = {
-                                onPublishGig(gig.id)
-                                inspectedGig = null
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Filled.Publish, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Mark Live")
-                        }
+                    OutlinedButton(
+                        onClick = { openExternalUrl(context, "https://www.upwork.com/nx/project-catalog/") },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Upwork")
                     }
                 }
+
+                if (GigStatus.safeValueOf(gig.status) == GigStatus.DRAFT) {
+                    Button(
+                        onClick = {
+                            onPublishGig(gig.id)
+                            inspectedGig = null
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 24.dp)
+                    ) {
+                        Icon(Icons.Filled.Publish, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Mark Live")
+                    }
+                } else {
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GigCoverArtSection(
+    gig: UpworkGig,
+    imageState: ImageGenUiState,
+    onGenerate: () -> Unit,
+    onShareBitmap: (android.graphics.Bitmap) -> Unit
+) {
+    val isLoadingThis = imageState is ImageGenUiState.Loading && imageState.gigId == gig.id
+    val successBmp = (imageState as? ImageGenUiState.Success)?.takeIf { it.gigId == gig.id }?.bitmap
+    val errorMsg = (imageState as? ImageGenUiState.Error)?.takeIf { it.gigId == gig.id }?.message
+
+    Surface(
+        color = MaterialTheme.colorScheme.background,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("AI Project Catalog Cover Art", style = MaterialTheme.typography.titleSmall)
+                OutlinedButton(
+                    onClick = onGenerate,
+                    enabled = !isLoadingThis,
+                    modifier = Modifier.testTag("generate_gig_cover_button")
+                ) {
+                    Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (successBmp == null) "Generate" else "Regenerate")
+                }
+            }
+
+            if (isLoadingThis) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(vertical = 8.dp)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text(
+                        text = "Generating 1K cover thumbnail (30–60s)...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            } else if (successBmp != null) {
+                Image(
+                    bitmap = successBmp.asImageBitmap(),
+                    contentDescription = "Generated Upwork gig cover thumbnail",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(170.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                )
+                OutlinedButton(
+                    onClick = { onShareBitmap(successBmp) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Share Cover PNG")
+                }
+            } else if (!errorMsg.isNullOrBlank()) {
+                Text(
+                    text = errorMsg,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
             }
         }
     }
@@ -383,31 +469,18 @@ private fun EmptyGigsCard(onCreateClick: () -> Unit) {
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(24.dp),
+            modifier = Modifier.fillMaxWidth().padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Icon(
-                Icons.Filled.Bolt,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.secondary,
-                modifier = Modifier.size(34.dp)
-            )
-            Text(
-                text = "No Gigs Crafted Yet",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Icon(Icons.Filled.Bolt, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(34.dp))
+            Text("No Gigs Crafted Yet", style = MaterialTheme.typography.titleMedium)
             Text(
                 text = "Launch 1-Click Autopilot in Market tab or tap below to generate a client-magnet Upwork gig.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Button(onClick = onCreateClick) {
-                Text("Forge First Gig")
-            }
+            Button(onClick = onCreateClick) { Text("Forge First Gig") }
         }
     }
 }
@@ -437,10 +510,7 @@ private fun GigCard(
             .clickable(onClick = onInspect)
             .testTag("gig_card_${gig.id}")
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -455,53 +525,25 @@ private fun GigCard(
                     )
                 }
                 Row {
-                    IconButton(onClick = onCopy, modifier = Modifier.size(34.dp)) {
-                        Icon(
-                            Icons.Filled.ContentCopy,
-                            contentDescription = stringResource(R.string.cd_copy_text),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
+                    IconButton(onClick = onCopy, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Filled.ContentCopy, contentDescription = stringResource(R.string.cd_copy_text), tint = MaterialTheme.colorScheme.primary)
                     }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
-                        Icon(
-                            Icons.Filled.DeleteOutline,
-                            contentDescription = stringResource(R.string.cd_delete_item),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
+                    IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Filled.DeleteOutline, contentDescription = stringResource(R.string.cd_delete_item), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
-
-            Text(
-                text = gig.title,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-
-            Text(
-                text = gig.hookLine,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.primary
-            )
-
+            Text(gig.title, style = MaterialTheme.typography.titleLarge)
+            Text(gig.hookLine, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
             TierStrip(gig)
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "${gig.deliveryDays}d standard delivery • Tap for full listing",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text("${gig.deliveryDays}d delivery • Tap for cover art & details", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (status == GigStatus.DRAFT) {
-                    TextButton(onClick = onPublish) {
-                        Text("Publish")
-                    }
+                    TextButton(onClick = onPublish) { Text("Publish") }
                 }
             }
         }
@@ -527,17 +569,8 @@ private fun TierStrip(gig: UpworkGig) {
 @Composable
 private fun TierCell(label: String, price: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = price,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.secondary,
-            fontWeight = FontWeight.Bold
-        )
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(price, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
     }
 }
 

@@ -1,5 +1,6 @@
 package com.example.model
 
+import android.graphics.Bitmap
 import androidx.annotation.Keep
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
@@ -10,6 +11,13 @@ sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
     data class Success<T>(val data: T) : UiState<T>
     data class Error(val message: String) : UiState<Nothing>
+}
+
+sealed interface ImageGenUiState {
+    data object Idle : ImageGenUiState
+    data class Loading(val gigId: String) : ImageGenUiState
+    data class Success(val gigId: String, val bitmap: Bitmap) : ImageGenUiState
+    data class Error(val gigId: String, val message: String) : ImageGenUiState
 }
 
 enum class CompetitionLevel {
@@ -48,8 +56,17 @@ enum class ThreadStage {
     }
 }
 
+enum class ControlMode {
+    AI_AUTO, HUMAN_MANUAL;
+
+    companion object {
+        fun safeValueOf(raw: String): ControlMode =
+            entries.firstOrNull { it.name == raw.uppercase() } ?: AI_AUTO
+    }
+}
+
 enum class MessageSender {
-    CLIENT, AGENT, SYSTEM;
+    CLIENT, AGENT, HUMAN, SYSTEM;
 
     companion object {
         fun safeValueOf(raw: String): MessageSender =
@@ -73,6 +90,41 @@ data class MarketAnalysis(
     val winningAngles: List<String> = emptyList(),
     val marketingHooks: List<String> = emptyList(),
     val recommendedKeywords: List<String> = emptyList(),
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class UpworkProfileConfig(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val freelancerName: String = "",
+    val upworkProfileUrl: String = "",
+    val primaryNiche: String = "",
+    val optimizedTitle: String = "",
+    val optimizedOverview: String = "",
+    val recommendedHourlyRate: String = "",
+    val specializedProfiles: List<String> = emptyList(),
+    val topSkills: List<String> = emptyList(),
+    val setupChecklist: List<String> = emptyList(),
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class JobProposal(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val jobTitle: String = "",
+    val jobDescription: String = "",
+    val clientBudget: String = "",
+    val roiScore: Long = 0L,
+    val recommendedBid: String = "",
+    val coverLetter: String = "",
+    val milestonePlan: List<String> = emptyList(),
+    val buyerInsights: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -128,6 +180,7 @@ data class ClientThread(
     val clientRequirementSummary: String = "",
     val lastMessage: String = "",
     val stage: String = ThreadStage.DISCOVERY.name,
+    val controlMode: String = ControlMode.AI_AUTO.name,
     val autoBuildTriggered: Boolean = false,
     val linkedProductId: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -144,5 +197,6 @@ data class ChatMessage(
     val text: String = "",
     val generatedProductId: String = "",
     val generatedProductTitle: String = "",
+    val paymentOfferText: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null
 )

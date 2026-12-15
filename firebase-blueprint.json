@@ -5,167 +5,89 @@
       "description": "AI-generated Upwork market intelligence, demand scoring, and marketing positioning.",
       "type": "object",
       "properties": {
-        "userId": {
-          "type": "string",
-          "description": "Authenticated owner UID"
-        },
-        "niche": {
-          "type": "string",
-          "description": "Target Upwork niche or service keyword"
-        },
-        "targetAudience": {
-          "type": "string",
-          "description": "Ideal Upwork client profile"
-        },
-        "demandScore": {
-          "type": "integer",
-          "description": "Estimated demand score from 0 to 100"
-        },
-        "competitionLevel": {
-          "type": "string",
-          "enum": ["LOW", "MEDIUM", "HIGH"],
-          "description": "Market competition tier"
-        },
-        "avgHourlyRate": {
-          "type": "string",
-          "description": "Typical Upwork hourly rate band"
-        },
-        "avgProjectBudget": {
-          "type": "string",
-          "description": "Typical fixed-price project budget band"
-        },
-        "summary": {
-          "type": "string",
-          "description": "Executive summary of market opportunity"
-        },
-        "painPoints": {
-          "type": "array",
-          "description": "Top client pain points in this niche"
-        },
-        "winningAngles": {
-          "type": "array",
-          "description": "High-converting differentiation angles"
-        },
-        "marketingHooks": {
-          "type": "array",
-          "description": "Attention-grabbing hooks for gigs and proposals"
-        },
-        "recommendedKeywords": {
-          "type": "array",
-          "description": "Upwork search SEO keywords"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp on creation"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp on update"
-        }
+        "userId": { "type": "string" },
+        "niche": { "type": "string" },
+        "targetAudience": { "type": "string" },
+        "demandScore": { "type": "integer" },
+        "competitionLevel": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH"] },
+        "avgHourlyRate": { "type": "string" },
+        "avgProjectBudget": { "type": "string" },
+        "summary": { "type": "string" },
+        "painPoints": { "type": "array" },
+        "winningAngles": { "type": "array" },
+        "marketingHooks": { "type": "array" },
+        "recommendedKeywords": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "userId",
-        "niche",
-        "demandScore",
-        "competitionLevel",
-        "summary",
-        "createdAt",
-        "updatedAt"
-      ]
+      "required": ["userId", "niche", "demandScore", "competitionLevel", "summary", "createdAt", "updatedAt"]
+    },
+    "UpworkProfileConfig": {
+      "title": "UpworkProfileConfig",
+      "description": "Linked Upwork profile metadata and AI-generated account optimization blueprint.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "freelancerName": { "type": "string" },
+        "upworkProfileUrl": { "type": "string" },
+        "primaryNiche": { "type": "string" },
+        "optimizedTitle": { "type": "string" },
+        "optimizedOverview": { "type": "string" },
+        "recommendedHourlyRate": { "type": "string" },
+        "specializedProfiles": { "type": "array" },
+        "topSkills": { "type": "array" },
+        "setupChecklist": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "primaryNiche", "optimizedTitle", "optimizedOverview", "createdAt", "updatedAt"]
+    },
+    "JobProposal": {
+      "title": "JobProposal",
+      "description": "AI-analyzed Upwork job brief with connect ROI score, bid strategy, and human-like cover letter.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "jobTitle": { "type": "string" },
+        "jobDescription": { "type": "string" },
+        "clientBudget": { "type": "string" },
+        "roiScore": { "type": "integer" },
+        "recommendedBid": { "type": "string" },
+        "coverLetter": { "type": "string" },
+        "milestonePlan": { "type": "array" },
+        "buyerInsights": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "jobTitle", "jobDescription", "roiScore", "coverLetter", "createdAt", "updatedAt"]
     },
     "UpworkGig": {
       "title": "UpworkGig",
-      "description": "High-converting Upwork Project Catalog gig crafted from market insights.",
+      "description": "High-converting Project Catalog gig crafted from market insights.",
       "type": "object",
       "properties": {
-        "userId": {
-          "type": "string",
-          "description": "Authenticated owner UID"
-        },
-        "analysisId": {
-          "type": "string",
-          "description": "Optional source MarketAnalysis document ID"
-        },
-        "title": {
-          "type": "string",
-          "description": "Catchy Upwork gig title"
-        },
-        "category": {
-          "type": "string",
-          "description": "Upwork service category"
-        },
-        "hookLine": {
-          "type": "string",
-          "description": "Magnetic first-line conversion hook"
-        },
-        "description": {
-          "type": "string",
-          "description": "Persuasive Upwork gig description"
-        },
-        "deliverables": {
-          "type": "array",
-          "description": "List of concrete deliverables included"
-        },
-        "seoTags": {
-          "type": "array",
-          "description": "Upwork search tags"
-        },
-        "starterPriceUsd": {
-          "type": "integer",
-          "description": "Starter package price in USD"
-        },
-        "standardPriceUsd": {
-          "type": "integer",
-          "description": "Standard package price in USD"
-        },
-        "premiumPriceUsd": {
-          "type": "integer",
-          "description": "Premium package price in USD"
-        },
-        "deliveryDays": {
-          "type": "integer",
-          "description": "Estimated delivery days"
-        },
-        "conversionScore": {
-          "type": "integer",
-          "description": "Predicted conversion strength 0-100"
-        },
-        "ctaText": {
-          "type": "string",
-          "description": "Closing call-to-action"
-        },
-        "status": {
-          "type": "string",
-          "enum": ["DRAFT", "PUBLISHED", "ARCHIVED"],
-          "description": "Gig lifecycle status"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp on creation"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp on update"
-        }
+        "userId": { "type": "string" },
+        "analysisId": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "hookLine": { "type": "string" },
+        "description": { "type": "string" },
+        "deliverables": { "type": "array" },
+        "seoTags": { "type": "array" },
+        "starterPriceUsd": { "type": "integer" },
+        "standardPriceUsd": { "type": "integer" },
+        "premiumPriceUsd": { "type": "integer" },
+        "deliveryDays": { "type": "integer" },
+        "conversionScore": { "type": "integer" },
+        "ctaText": { "type": "string" },
+        "status": { "type": "string", "enum": ["DRAFT", "PUBLISHED", "ARCHIVED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "userId",
-        "title",
-        "category",
-        "hookLine",
-        "description",
-        "starterPriceUsd",
-        "standardPriceUsd",
-        "premiumPriceUsd",
-        "deliveryDays",
-        "conversionScore",
-        "status",
-        "createdAt",
-        "updatedAt"
+        "userId", "title", "category", "hookLine", "description",
+        "starterPriceUsd", "standardPriceUsd", "premiumPriceUsd",
+        "deliveryDays", "conversionScore", "status", "createdAt", "updatedAt"
       ]
     },
     "DigitalProduct": {
@@ -173,192 +95,85 @@
       "description": "Complete AI-built digital product or custom client deliverable.",
       "type": "object",
       "properties": {
-        "userId": {
-          "type": "string",
-          "description": "Authenticated owner UID"
-        },
-        "title": {
-          "type": "string",
-          "description": "Product or deliverable title"
-        },
-        "productType": {
-          "type": "string",
-          "description": "Category of digital product"
-        },
-        "targetClient": {
-          "type": "string",
-          "description": "Client or market segment"
-        },
-        "summary": {
-          "type": "string",
-          "description": "Executive overview of the product"
-        },
-        "fullContent": {
-          "type": "string",
-          "description": "Complete deliverable blueprint, copy, code, or specification"
-        },
-        "highlights": {
-          "type": "array",
-          "description": "Key value highlights"
-        },
-        "suggestedPriceUsd": {
-          "type": "integer",
-          "description": "Suggested retail or project price in USD"
-        },
-        "sourceThreadId": {
-          "type": "string",
-          "description": "Optional ClientThread ID that requested this product"
-        },
-        "status": {
-          "type": "string",
-          "enum": ["READY", "DELIVERED"],
-          "description": "Product readiness state"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp on creation"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp on update"
-        }
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "productType": { "type": "string" },
+        "targetClient": { "type": "string" },
+        "summary": { "type": "string" },
+        "fullContent": { "type": "string" },
+        "highlights": { "type": "array" },
+        "suggestedPriceUsd": { "type": "integer" },
+        "sourceThreadId": { "type": "string" },
+        "status": { "type": "string", "enum": ["READY", "DELIVERED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "userId",
-        "title",
-        "productType",
-        "fullContent",
-        "suggestedPriceUsd",
-        "status",
-        "createdAt",
-        "updatedAt"
-      ]
+      "required": ["userId", "title", "productType", "fullContent", "suggestedPriceUsd", "status", "createdAt", "updatedAt"]
     },
     "ClientThread": {
       "title": "ClientThread",
-      "description": "Customer chat session handled by the autonomous agent.",
+      "description": "Customer chat session supporting AI Auto mode and Human Takeover mode.",
       "type": "object",
       "properties": {
-        "userId": {
-          "type": "string",
-          "description": "Authenticated owner UID"
-        },
-        "clientName": {
-          "type": "string",
-          "description": "Client display name"
-        },
-        "gigTitle": {
-          "type": "string",
-          "description": "Upwork gig or inquiry topic"
-        },
-        "clientRequirementSummary": {
-          "type": "string",
-          "description": "Agent-extracted summary of client requirements"
-        },
-        "lastMessage": {
-          "type": "string",
-          "description": "Latest message preview"
-        },
-        "stage": {
-          "type": "string",
-          "enum": ["DISCOVERY", "PROPOSAL_SENT", "PRODUCT_READY", "CLOSED"],
-          "description": "Conversation lifecycle stage"
-        },
-        "autoBuildTriggered": {
-          "type": "boolean",
-          "description": "Whether the agent has automatically built a custom product for this client"
-        },
-        "linkedProductId": {
-          "type": "string",
-          "description": "Generated DigitalProduct ID linked to this conversation"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp on creation"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp on update"
-        }
+        "userId": { "type": "string" },
+        "clientName": { "type": "string" },
+        "gigTitle": { "type": "string" },
+        "clientRequirementSummary": { "type": "string" },
+        "lastMessage": { "type": "string" },
+        "stage": { "type": "string", "enum": ["DISCOVERY", "PROPOSAL_SENT", "PRODUCT_READY", "CLOSED"] },
+        "controlMode": { "type": "string", "enum": ["AI_AUTO", "HUMAN_MANUAL"] },
+        "autoBuildTriggered": { "type": "boolean" },
+        "linkedProductId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "userId",
-        "clientName",
-        "stage",
-        "autoBuildTriggered",
-        "createdAt",
-        "updatedAt"
-      ]
+      "required": ["userId", "clientName", "stage", "controlMode", "autoBuildTriggered", "createdAt", "updatedAt"]
     },
     "ChatMessage": {
       "title": "ChatMessage",
-      "description": "Message in an automated customer conversation thread.",
+      "description": "Message in a client conversation thread.",
       "type": "object",
       "properties": {
-        "userId": {
-          "type": "string",
-          "description": "Authenticated owner UID"
-        },
-        "threadId": {
-          "type": "string",
-          "description": "Parent ClientThread ID"
-        },
-        "sender": {
-          "type": "string",
-          "enum": ["CLIENT", "AGENT", "SYSTEM"],
-          "description": "Message author role"
-        },
-        "text": {
-          "type": "string",
-          "description": "Message content"
-        },
-        "generatedProductId": {
-          "type": "string",
-          "description": "Optional DigitalProduct ID attached to this message"
-        },
-        "generatedProductTitle": {
-          "type": "string",
-          "description": "Optional DigitalProduct title attached to this message"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp on creation"
-        }
+        "userId": { "type": "string" },
+        "threadId": { "type": "string" },
+        "sender": { "type": "string", "enum": ["CLIENT", "AGENT", "HUMAN", "SYSTEM"] },
+        "text": { "type": "string" },
+        "generatedProductId": { "type": "string" },
+        "generatedProductTitle": { "type": "string" },
+        "paymentOfferText": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "userId",
-        "threadId",
-        "sender",
-        "text",
-        "createdAt"
-      ]
+      "required": ["userId", "threadId", "sender", "text", "createdAt"]
     }
   },
   "firestore": {
     "/users/{userId}/market_analyses/{analysisId}": {
       "schema": { "$ref": "#/entities/MarketAnalysis" },
-      "description": "User-owned Upwork market and marketing analyses"
+      "description": "User-owned Upwork market analyses"
+    },
+    "/users/{userId}/profile_config/{configId}": {
+      "schema": { "$ref": "#/entities/UpworkProfileConfig" },
+      "description": "User-owned Upwork profile link & optimization settings"
+    },
+    "/users/{userId}/proposals/{proposalId}": {
+      "schema": { "$ref": "#/entities/JobProposal" },
+      "description": "User-owned Upwork job proposals & ROI analyses"
     },
     "/users/{userId}/gigs/{gigId}": {
       "schema": { "$ref": "#/entities/UpworkGig" },
-      "description": "User-owned high-converting Upwork gigs"
+      "description": "User-owned high-converting gigs"
     },
     "/users/{userId}/products/{productId}": {
       "schema": { "$ref": "#/entities/DigitalProduct" },
-      "description": "User-owned generated digital products and client deliverables"
+      "description": "User-owned digital products and custom deliverables"
     },
     "/users/{userId}/client_threads/{threadId}": {
       "schema": { "$ref": "#/entities/ClientThread" },
-      "description": "User-owned automated client conversation threads"
+      "description": "User-owned client conversation threads"
     },
     "/users/{userId}/client_threads/{threadId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessage" },
-      "description": "Messages inside an automated client conversation thread"
+      "description": "Messages inside a client conversation thread"
     }
   }
 }

@@ -7,13 +7,16 @@ import com.example.firebase.handleFirestoreError
 import com.example.model.ChatMessage
 import com.example.model.ClientThread
 import com.example.model.CompetitionLevel
+import com.example.model.ControlMode
 import com.example.model.DigitalProduct
 import com.example.model.GigStatus
+import com.example.model.JobProposal
 import com.example.model.MarketAnalysis
 import com.example.model.MessageSender
 import com.example.model.ProductStatus
 import com.example.model.ThreadStage
 import com.example.model.UpworkGig
+import com.example.model.UpworkProfileConfig
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -77,6 +80,9 @@ class GigForgeRepository(
     fun observeAnalyses(): Flow<List<MarketAnalysis>> =
         observeUserCollection("market_analyses", MarketAnalysis::class.java) { it.createdAt }
 
+    fun observeProposals(): Flow<List<JobProposal>> =
+        observeUserCollection("proposals", JobProposal::class.java) { it.createdAt }
+
     fun observeGigs(): Flow<List<UpworkGig>> =
         observeUserCollection("gigs", UpworkGig::class.java) { it.createdAt }
 
@@ -85,6 +91,34 @@ class GigForgeRepository(
 
     fun observeClientThreads(): Flow<List<ClientThread>> =
         observeUserCollection("client_threads", ClientThread::class.java) { it.updatedAt ?: it.createdAt }
+
+    fun observeProfileConfig(): Flow<UpworkProfileConfig?> = flow {
+        val uid = requireUserId()
+        val path = "users/$uid/profile_config/primary"
+        emitAll(
+            db.collection("users").document(uid)
+                .collection("profile_config").document("primary")
+                .snapshots()
+                .map { snapshot ->
+                    if (snapshot.exists()) {
+                        snapshot.toObject(UpworkProfileConfig::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    } else {
+                        null
+                    }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.GET, path)
+                    }
+                    throw error
+                }
+        )
+    }
 
     fun observeMessages(threadId: String): Flow<List<ChatMessage>> = flow {
         val uid = requireUserId()
@@ -111,6 +145,111 @@ class GigForgeRepository(
                     throw error
                 }
         )
+    }
+
+    suspend fun saveProfileConfig(config: UpworkProfileConfig): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/profile_config/primary"
+        return try {
+            val uid = requireUserId()
+            val docRef = db.collection("users").document(uid)
+                .collection("profile_config").document("primary")
+            docPath = docRef.path
+            val niche = config.primaryNiche.trim().take(120)
+            require(niche.isNotEmpty()) { "Primary niche cannot be empty" }
+            val title = config.optimizedTitle.trim().take(160).ifEmpty { niche }
+            val overview = config.optimizedOverview.trim().take(6000).ifEmpty { title }
+
+            val exists = docRef.get().await().exists()
+            if (exists) {
+                docRef.update(
+                    mapOf(
+                        "freelancerName" to config.freelancerName.trim().take(120),
+                        "upworkProfileUrl" to config.upworkProfileUrl.trim().take(400),
+                        "primaryNiche" to niche,
+                        "optimizedTitle" to title,
+                        "optimizedOverview" to overview,
+                        "recommendedHourlyRate" to config.recommendedHourlyRate.trim().take(60),
+                        "specializedProfiles" to config.specializedProfiles.take(8).map { it.take(200) },
+                        "topSkills" to config.topSkills.take(20).map { it.take(80) },
+                        "setupChecklist" to config.setupChecklist.take(12).map { it.take(300) },
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "freelancerName" to config.freelancerName.trim().take(120),
+                        "upworkProfileUrl" to config.upworkProfileUrl.trim().take(400),
+                        "primaryNiche" to niche,
+                        "optimizedTitle" to title,
+                        "optimizedOverview" to overview,
+                        "recommendedHourlyRate" to config.recommendedHourlyRate.trim().take(60),
+                        "specializedProfiles" to config.specializedProfiles.take(8).map { it.take(200) },
+                        "topSkills" to config.topSkills.take(20).map { it.take(80) },
+                        "setupChecklist" to config.setupChecklist.take(12).map { it.take(300) },
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveProposal(proposal: JobProposal): Result<String> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/proposals"
+        return try {
+            val uid = requireUserId()
+            val docRef = db.collection("users").document(uid).collection("proposals").document()
+            docPath = docRef.path
+            val title = proposal.jobTitle.trim().take(200)
+            require(title.isNotEmpty()) { "Job title cannot be empty" }
+            val desc = proposal.jobDescription.trim().take(8000).ifEmpty { title }
+            val letter = proposal.coverLetter.trim().take(8000).ifEmpty { title }
+            val payload = mapOf(
+                "userId" to uid,
+                "jobTitle" to title,
+                "jobDescription" to desc,
+                "clientBudget" to proposal.clientBudget.trim().take(80),
+                "roiScore" to proposal.roiScore.coerceIn(0L, 100L),
+                "recommendedBid" to proposal.recommendedBid.trim().take(80),
+                "coverLetter" to letter,
+                "milestonePlan" to proposal.milestonePlan.take(10).map { it.take(300) },
+                "buyerInsights" to proposal.buyerInsights.take(10).map { it.take(300) },
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteProposal(proposalId: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/proposals/$proposalId"
+        return try {
+            val uid = requireUserId()
+            require(proposalId.isNotBlank())
+            val docRef = db.collection("users").document(uid).collection("proposals").document(proposalId)
+            docPath = docRef.path
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
     }
 
     suspend fun saveMarketAnalysis(analysis: MarketAnalysis): Result<String> {
@@ -314,7 +453,8 @@ class GigForgeRepository(
     suspend fun createClientThread(
         clientName: String,
         gigTitle: String,
-        initialMessage: String
+        initialMessage: String,
+        controlMode: ControlMode = ControlMode.AI_AUTO
     ): Result<String> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/client_threads"
         return try {
@@ -330,6 +470,7 @@ class GigForgeRepository(
                 "clientRequirementSummary" to "Gathering requirements...",
                 "lastMessage" to initialMessage.trim().take(1200),
                 "stage" to ThreadStage.DISCOVERY.name,
+                "controlMode" to controlMode.name,
                 "autoBuildTriggered" to false,
                 "linkedProductId" to "",
                 "createdAt" to FieldValue.serverTimestamp(),
@@ -345,12 +486,57 @@ class GigForgeRepository(
         }
     }
 
+    suspend fun toggleThreadControlMode(threadId: String, mode: ControlMode): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/client_threads/$threadId"
+        return try {
+            val uid = requireUserId()
+            require(threadId.isNotBlank())
+            val docRef = db.collection("users").document(uid).collection("client_threads").document(threadId)
+            docPath = docRef.path
+            docRef.update(
+                mapOf(
+                    "controlMode" to mode.name,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateThreadLastMessage(threadId: String, lastMessage: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/client_threads/$threadId"
+        return try {
+            val uid = requireUserId()
+            require(threadId.isNotBlank())
+            val docRef = db.collection("users").document(uid).collection("client_threads").document(threadId)
+            docPath = docRef.path
+            docRef.update(
+                mapOf(
+                    "lastMessage" to lastMessage.trim().take(1200),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
     suspend fun appendMessage(
         threadId: String,
         sender: MessageSender,
         text: String,
         generatedProductId: String = "",
-        generatedProductTitle: String = ""
+        generatedProductTitle: String = "",
+        paymentOfferText: String = ""
     ): Result<String> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/client_threads/$threadId/messages"
         return try {
@@ -369,6 +555,7 @@ class GigForgeRepository(
                 "text" to cleanText,
                 "generatedProductId" to generatedProductId.take(128),
                 "generatedProductTitle" to generatedProductTitle.trim().take(180),
+                "paymentOfferText" to paymentOfferText.trim().take(1000),
                 "createdAt" to FieldValue.serverTimestamp()
             )
             msgRef.set(payload).await()

@@ -27,6 +27,8 @@ import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.WorkOutline
+import androidx.compose.material.icons.filled.Work
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Inventory2
@@ -73,6 +75,9 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.ai.GigForgeAiAgent
 import com.example.data.GigForgeRepository
 import com.example.firebase.configureAppCheck
+import com.example.model.GigStatus
+import com.example.model.ProductStatus
+import com.example.model.UiState
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.signOut
 import com.example.ui.components.AgentStatusBanner
@@ -80,6 +85,7 @@ import com.example.ui.screens.ClientChatScreen
 import com.example.ui.screens.GigsScreen
 import com.example.ui.screens.MarketAnalysisScreen
 import com.example.ui.screens.ProductsScreen
+import com.example.ui.screens.UpworkHubScreen
 import com.example.ui.theme.GigForgeTheme
 import com.example.viewmodel.AgentTaskState
 import com.example.viewmodel.GigForgeViewModel
@@ -96,6 +102,7 @@ private enum class AppDestination(
     val unselectedIcon: ImageVector
 ) {
     MARKET("market", R.string.nav_market, Icons.Filled.Insights, Icons.Outlined.Insights),
+    UPWORK("upwork", R.string.nav_upwork, Icons.Filled.Work, Icons.Filled.WorkOutline),
     GIGS("gigs", R.string.nav_gigs, Icons.Filled.Bolt, Icons.Outlined.Bolt),
     PRODUCTS("products", R.string.nav_products, Icons.Filled.Inventory2, Icons.Outlined.Inventory2),
     CHATS("chats", R.string.nav_chats, Icons.AutoMirrored.Filled.Chat, Icons.AutoMirrored.Outlined.Chat)
@@ -177,6 +184,8 @@ fun GigForgeHome(
     )
 
     val analysesState by viewModel.analysesState.collectAsStateWithLifecycle()
+    val profileConfigState by viewModel.profileConfigState.collectAsStateWithLifecycle()
+    val proposalsState by viewModel.proposalsState.collectAsStateWithLifecycle()
     val gigsState by viewModel.gigsState.collectAsStateWithLifecycle()
     val productsState by viewModel.productsState.collectAsStateWithLifecycle()
     val threadsState by viewModel.threadsState.collectAsStateWithLifecycle()
@@ -184,10 +193,16 @@ fun GigForgeHome(
     val activeMessagesState by viewModel.activeMessagesState.collectAsStateWithLifecycle()
     val agentTaskState by viewModel.agentTaskState.collectAsStateWithLifecycle()
     val chatBusy by viewModel.chatBusy.collectAsStateWithLifecycle()
+    val gigCoverImageState by viewModel.gigCoverImageState.collectAsStateWithLifecycle()
 
     var currentTab by rememberSaveable { mutableStateOf(AppDestination.MARKET) }
     var highlightedProductId by rememberSaveable { mutableStateOf<String?>(null) }
     val isAgentBusy = agentTaskState is AgentTaskState.Running
+
+    val gigsList = (gigsState as? UiState.Success)?.data.orEmpty()
+    val productsList = (productsState as? UiState.Success)?.data.orEmpty()
+    val proposalsList = (proposalsState as? UiState.Success)?.data.orEmpty()
+    val showNotice: (String) -> Unit = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavRail = maxWidth >= 720.dp
@@ -215,23 +230,14 @@ fun GigForgeHome(
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
-                                Text(
-                                    text = stringResource(R.string.app_name),
-                                    style = MaterialTheme.typography.titleLarge
-                                )
-                                Text(
-                                    text = userDisplayName,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
+                                Text(userDisplayName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     },
                     actions = {
                         IconButton(
-                            onClick = {
-                                signOut(credentialManager = credentialManager, scope = scope)
-                            },
+                            onClick = { signOut(credentialManager = credentialManager, scope = scope) },
                             modifier = Modifier.testTag("sign_out_button")
                         ) {
                             Icon(
@@ -260,7 +266,7 @@ fun GigForgeHome(
                                         contentDescription = stringResource(dest.labelRes)
                                     )
                                 },
-                                label = { Text(stringResource(dest.labelRes)) },
+                                label = { Text(stringResource(dest.labelRes), maxLines = 1) },
                                 modifier = Modifier.testTag("nav_${dest.route}")
                             )
                         }
@@ -268,11 +274,7 @@ fun GigForgeHome(
                 }
             }
         ) { innerPadding ->
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
+            Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
                 if (useNavRail) {
                     NavigationRail(
                         containerColor = MaterialTheme.colorScheme.surface,
@@ -307,28 +309,40 @@ fun GigForgeHome(
                         when (currentTab) {
                             AppDestination.MARKET -> MarketAnalysisScreen(
                                 analysesState = analysesState,
+                                gigsCount = gigsList.size,
+                                publishedCount = gigsList.count { GigStatus.safeValueOf(it.status) == GigStatus.PUBLISHED },
+                                productsCount = productsList.size,
+                                deliveredCount = productsList.count { ProductStatus.safeValueOf(it.status) == ProductStatus.DELIVERED },
+                                proposalsCount = proposalsList.size,
                                 isAgentBusy = isAgentBusy,
-                                onRunAutopilot = { niche, goal ->
-                                    viewModel.runOneClickAutopilot(niche, goal)
-                                },
-                                onAnalyzeOnly = { niche, goal ->
-                                    viewModel.analyzeMarketOnly(niche, goal)
-                                },
+                                onRunAutopilot = viewModel::runOneClickAutopilot,
+                                onAnalyzeOnly = viewModel::analyzeMarketOnly,
                                 onForgeGigFromAnalysis = { analysis ->
                                     viewModel.forgeGigFromAnalysis(analysis)
                                     currentTab = AppDestination.GIGS
                                 },
-                                onDeleteAnalysis = viewModel::deleteAnalysis
+                                onDeleteAnalysis = viewModel::deleteAnalysis,
+                                onNotice = showNotice
+                            )
+                            AppDestination.UPWORK -> UpworkHubScreen(
+                                profileState = profileConfigState,
+                                proposalsState = proposalsState,
+                                isAgentBusy = isAgentBusy,
+                                onOptimizeProfile = viewModel::optimizeUpworkProfile,
+                                onAnalyzeProposal = viewModel::analyzeJobAndCreateProposal,
+                                onDeleteProposal = viewModel::deleteProposal,
+                                onNotice = showNotice
                             )
                             AppDestination.GIGS -> GigsScreen(
                                 gigsState = gigsState,
+                                gigCoverImageState = gigCoverImageState,
                                 isAgentBusy = isAgentBusy,
                                 onForgeCustomGig = viewModel::forgeCustomGig,
                                 onPublishGig = viewModel::publishGig,
                                 onDeleteGig = viewModel::deleteGig,
-                                onCopiedNotice = { msg ->
-                                    scope.launch { snackbarHostState.showSnackbar(msg) }
-                                }
+                                onGenerateThumbnail = viewModel::generateGigThumbnail,
+                                onClearThumbnail = viewModel::clearGigCoverImage,
+                                onCopiedNotice = showNotice
                             )
                             AppDestination.PRODUCTS -> ProductsScreen(
                                 productsState = productsState,
@@ -338,9 +352,7 @@ fun GigForgeHome(
                                 onBuildProduct = viewModel::buildProduct,
                                 onMarkDelivered = viewModel::markProductDelivered,
                                 onDeleteProduct = viewModel::deleteProduct,
-                                onCopiedNotice = { msg ->
-                                    scope.launch { snackbarHostState.showSnackbar(msg) }
-                                }
+                                onCopiedNotice = showNotice
                             )
                             AppDestination.CHATS -> ClientChatScreen(
                                 threadsState = threadsState,
@@ -350,12 +362,17 @@ fun GigForgeHome(
                                 onSelectThread = viewModel::selectThread,
                                 onStartNewChat = viewModel::startClientChat,
                                 onSendClientMessage = viewModel::sendCustomerMessage,
+                                onSendHumanReply = { thread, text -> viewModel.sendHumanReply(thread, text) },
+                                onTriggerAiReply = viewModel::triggerAiReplyOnThread,
+                                onToggleControlMode = viewModel::toggleThreadControlMode,
+                                onSendPaymentOffer = viewModel::sendPaymentOffer,
                                 onCloseThread = viewModel::closeThread,
                                 onDeleteThread = viewModel::deleteThread,
                                 onOpenProduct = { productId ->
                                     highlightedProductId = productId
                                     currentTab = AppDestination.PRODUCTS
-                                }
+                                },
+                                onNotice = showNotice
                             )
                         }
                     }

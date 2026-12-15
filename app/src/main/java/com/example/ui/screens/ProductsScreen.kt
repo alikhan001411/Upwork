@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -59,9 +60,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -74,6 +75,8 @@ import com.example.model.ProductStatus
 import com.example.model.UiState
 import com.example.ui.components.MetricPill
 import com.example.ui.components.SectionHeader
+import com.example.ui.components.VoiceMicButton
+import com.example.util.PdfExporter
 
 private val PRODUCT_TYPES = listOf(
     "SaaS Blueprint",
@@ -102,6 +105,7 @@ fun ProductsScreen(
     var targetClientInput by remember { mutableStateOf("") }
     var inspectedProduct by remember { mutableStateOf<DigitalProduct?>(null) }
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
 
     LaunchedEffect(highlightedProductId, productsState) {
         if (!highlightedProductId.isNullOrBlank() && productsState is UiState.Success) {
@@ -178,13 +182,9 @@ fun ProductsScreen(
                                     .widthIn(max = 260.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
+                                Text("Digital Product Lab", style = MaterialTheme.typography.titleLarge)
                                 Text(
-                                    text = "Digital Product Lab",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "AI-built blueprints, copy kits & custom deliverables ready to hand to clients.",
+                                    text = "AI-built blueprints & deliverables with 1-tap PDF export.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -213,12 +213,7 @@ fun ProductsScreen(
                 when (productsState) {
                     is UiState.Loading -> {
                         item {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(32.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
+                            Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                                 CircularProgressIndicator()
                             }
                         }
@@ -249,22 +244,12 @@ fun ProductsScreen(
                                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
                                 ) {
                                     Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(24.dp),
+                                        modifier = Modifier.fillMaxWidth().padding(24.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Icon(
-                                            Icons.Filled.Inventory2,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(34.dp)
-                                        )
-                                        Text(
-                                            text = "No Digital Products Yet",
-                                            style = MaterialTheme.typography.titleMedium
-                                        )
+                                        Icon(Icons.Filled.Inventory2, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
+                                        Text("No Digital Products Yet", style = MaterialTheme.typography.titleMedium)
                                         Text(
                                             text = "Tap Build Product above, or chat with a customer in Client AI so the agent builds one automatically.",
                                             style = MaterialTheme.typography.bodySmall,
@@ -298,36 +283,30 @@ fun ProductsScreen(
             title = { Text("Build Digital Product") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Select product format",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Text("Select product format", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         PRODUCT_TYPES.forEach { type ->
-                            FilterChip(
-                                selected = selectedType == type,
-                                onClick = { selectedType = type },
-                                label = { Text(type) }
-                            )
+                            FilterChip(selected = selectedType == type, onClick = { selectedType = type }, label = { Text(type) })
                         }
                     }
                     OutlinedTextField(
                         value = briefInput,
                         onValueChange = { briefInput = it },
                         label = { Text("What should the agent build?") },
-                        placeholder = { Text("e.g. Complete Shopify AI support bot architecture & prompt library") },
+                        placeholder = { Text("e.g. Complete Shopify AI support bot architecture") },
                         minLines = 2,
+                        trailingIcon = {
+                            VoiceMicButton(onResult = { briefInput = it }, onUnavailable = onCopiedNotice)
+                        },
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = targetClientInput,
                         onValueChange = { targetClientInput = it },
                         label = { Text("Target Client / Niche (Optional)") },
-                        placeholder = { Text("e.g. D2C Skincare Brands") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -344,14 +323,10 @@ fun ProductsScreen(
                         }
                     },
                     enabled = !isAgentBusy && briefInput.isNotBlank()
-                ) {
-                    Text("Generate")
-                }
+                ) { Text("Generate") }
             },
             dismissButton = {
-                TextButton(onClick = { showCreateDialog = false }) {
-                    Text("Cancel")
-                }
+                TextButton(onClick = { showCreateDialog = false }) { Text("Cancel") }
             }
         )
     }
@@ -387,40 +362,21 @@ fun ProductsScreen(
                     )
                 }
 
-                Text(
-                    text = product.title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                Text(product.title, style = MaterialTheme.typography.headlineSmall)
 
                 if (product.targetClient.isNotBlank()) {
-                    Text(
-                        text = "Built for: ${product.targetClient}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    Text("Built for: ${product.targetClient}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 }
-
                 if (product.summary.isNotBlank()) {
-                    Text(
-                        text = product.summary,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Text(product.summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-
                 if (product.highlights.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         product.highlights.forEach { hl ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    Icons.Filled.CheckCircle,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
+                                Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text(text = hl, style = MaterialTheme.typography.bodySmall)
+                                Text(hl, style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
@@ -436,15 +392,12 @@ fun ProductsScreen(
                     Text(
                         text = product.fullContent,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.padding(14.dp)
                     )
                 }
 
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp, bottom = 24.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OutlinedButton(
@@ -456,20 +409,38 @@ fun ProductsScreen(
                     ) {
                         Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Copy Product")
+                        Text("Copy")
                     }
 
-                    if (ProductStatus.safeValueOf(product.status) == ProductStatus.READY) {
-                        Button(
-                            onClick = {
-                                onMarkDelivered(product.id)
-                                inspectedProduct = null
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Mark Delivered")
-                        }
+                    Button(
+                        onClick = {
+                            PdfExporter.exportAndShareProductPdf(context, product)
+                                .onFailure { onCopiedNotice(it.localizedMessage ?: "PDF export failed.") }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("export_pdf_button")
+                    ) {
+                        Icon(Icons.Filled.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Export PDF")
                     }
+                }
+
+                if (ProductStatus.safeValueOf(product.status) == ProductStatus.READY) {
+                    OutlinedButton(
+                        onClick = {
+                            onMarkDelivered(product.id)
+                            inspectedProduct = null
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 24.dp)
+                    ) {
+                        Text("Mark as Delivered")
+                    }
+                } else {
+                    Spacer(modifier = Modifier.height(16.dp))
                 }
             }
         }
@@ -494,19 +465,13 @@ private fun ProductCard(
             .clickable(onClick = onInspect)
             .testTag("product_card_${product.id}")
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
                     MetricPill(
                         label = product.productType.uppercase(),
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -521,56 +486,25 @@ private fun ProductCard(
                     }
                 }
                 Row {
-                    IconButton(onClick = onCopy, modifier = Modifier.size(34.dp)) {
-                        Icon(
-                            Icons.Filled.ContentCopy,
-                            contentDescription = stringResource(R.string.cd_copy_text),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
+                    IconButton(onClick = onCopy, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Filled.ContentCopy, contentDescription = stringResource(R.string.cd_copy_text), tint = MaterialTheme.colorScheme.primary)
                     }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
-                        Icon(
-                            Icons.Filled.DeleteOutline,
-                            contentDescription = stringResource(R.string.cd_delete_item),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
+                    IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Filled.DeleteOutline, contentDescription = stringResource(R.string.cd_delete_item), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
-
-            Text(
-                text = product.title,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-
+            Text(product.title, style = MaterialTheme.typography.titleLarge)
             if (product.summary.isNotBlank()) {
-                Text(
-                    text = product.summary,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2
-                )
+                Text(product.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
             }
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "$${product.suggestedPriceUsd} • ${status.name}",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.secondary
-                )
-                Text(
-                    text = "Tap to inspect deliverable",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                Text("$${product.suggestedPriceUsd} • ${status.name}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+                Text("Tap to inspect & export PDF", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
         }
     }
