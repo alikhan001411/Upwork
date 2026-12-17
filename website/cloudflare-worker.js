@@ -250,8 +250,10 @@ async function renderSeoHtmlResponse(env, url, routeInfo) {
   const baseUrl = (siteCfg.domainUrl || url.origin).replace(/\/+$/, '');
 
   let html = htmlTemplate
-    .replace('href="./styles.css"', 'href="/styles.css"')
-    .replace('src="./site.js"', 'src="/site.js"');
+    .replaceAll('./styles.css', '/styles.css')
+    .replaceAll('./site.js', '/site.js')
+    .replaceAll('./favicon.svg', '/favicon.svg')
+    .replaceAll('./site.webmanifest', '/site.webmanifest');
 
   let pageTitle = `${siteName} — ${tagline}`;
   let pageDesc = 'Practical AI workflows, digital business guides, and original tech tutorials.';
@@ -490,15 +492,151 @@ async function fetchLiveTrendingTopics(posts) {
   return ranked.slice(0, 10);
 }
 
-async function generateStrictHumanReply(env, origin, { kind, postSlug, postTitle, authorName, userText }) {
+function expandQueryTermsForGrounding(text) {
+  const lower = String(text || '').toLowerCase();
+  const rawTokens = lower.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((w) => w.length >= 3);
+  const synMap = {
+    kaise: ['step', 'setup', 'workflow', 'how', 'connect'],
+    kese: ['step', 'setup', 'workflow', 'how', 'connect'],
+    free: ['free', 'tier', 'zero', 'cost', 'plan'],
+    muft: ['free', 'tier', 'zero', 'cost'],
+    paisay: ['free', 'tier', 'cost', 'plan', 'income', 'earnings'],
+    paise: ['free', 'tier', 'cost', 'plan', 'income', 'earnings'],
+    price: ['free', 'tier', 'cost', 'plan'],
+    cost: ['free', 'tier', 'cost', 'plan'],
+    waqt: ['time', 'hour', 'hours', 'mins', 'save', 'savings'],
+    time: ['time', 'hour', 'hours', 'mins', 'save', 'savings'],
+    tool: ['tool', 'otter', 'fireflies', 'zapier', 'notion', 'slack', 'shopify'],
+    app: ['tool', 'otter', 'fireflies', 'zapier', 'notion', 'slack'],
+    software: ['tool', 'platform', 'automation', 'free'],
+    kya: ['summary', 'overview', 'workflow', 'guide'],
+    step: ['step', 'setup', 'first', 'workflow', 'schedule'],
+    followup: ['step', 'example', 'next', 'tips'],
+  };
+  const out = new Set(rawTokens);
+  for (const tok of rawTokens) {
+    if (synMap[tok]) synMap[tok].forEach((s) => out.add(s));
+  }
+  return Array.from(out);
+}
+
+function cleanSnippetText(line) {
+  return String(line || '')
+    .replace(/^#{1,3}\s+/, '')
+    .replace(/^\[workflow:\s*([^\]]+)\]$/i, 'Workflow: $1')
+    .replace(/^\[tool:\s*([^|]+)\|([^|]+)\|([^|\]]+).*$/i, '$1 ($2): $3')
+    .replace(/\*\*/g, '')
+    .replace(/`/g, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function buildGroundedInstantReply({ kind, posts, siteCfg, post, authorName, userText, mentionTo }) {
+  const siteName = siteCfg.siteName || 'KhanScale Pulse';
+  const contactEmail = siteCfg.contactEmail || 'aliirehman74@gmail.com';
+  const name = authorName || 'friend';
+  const lower = String(userText || '').toLowerCase();
+  const isRomanUrdu = /\b(kya|kaise|kese|hai|hy|nahi|ni|kr|kar|batao|btayein|btaye|shukriya|mujay|mujhe|ap|ye|wo|kitna|waqt|paisay|paise|acha|axha|sahi|madad|bhai|yr|yar|chahie|chahiye|chaye|dobara|bhi|say|se|ko|ka|ki|ke|m|mein)\b/i.test(lower);
+  const terms = expandQueryTermsForGrounding(lower);
+
+  if (kind === 'comment' && post) {
+    const candidates = [];
+    (post.faqs || []).forEach((f) => {
+      if (f?.q && f?.a) candidates.push({ text: `${f.q} — ${f.a}`, boost: 2 });
+    });
+
+    const lines = String(post.bodyMarkdown || '').split('\n');
+    let curHeading = '';
+    for (const raw of lines) {
+      const t = raw.trim();
+      if (!t || /^\|[\s\-:|]+\|$/.test(t)) continue;
+      if (t.startsWith('## ')) { curHeading = t.slice(3).trim(); continue; }
+      if (t.startsWith('### ')) { curHeading = t.slice(4).trim(); continue; }
+      let cleaned = '';
+      if (t.startsWith('|')) {
+        const cells = t.replace(/^\||\|$/g, '').split('|').map((c) => cleanSnippetText(c)).filter(Boolean);
+        if (cells.length >= 2) cleaned = cells.join(' — ');
+      } else {
+        cleaned = cleanSnippetText(t.replace(/^(?:\d+\.|[-*])\s+/, ''));
+      }
+      if (cleaned.length >= 28) {
+        candidates.push({ text: curHeading ? `${curHeading}: ${cleaned}` : cleaned, boost: 1 });
+      }
+    }
+
+    let best = null;
+    let bestScore = 0;
+    for (const cand of candidates) {
+      const cl = cand.text.toLowerCase();
+      let score = 0;
+      for (const term of terms) {
+        if (term.length >= 3 && cl.includes(term)) score += 2;
+      }
+      if (score > 0) score += cand.boost;
+      if (score > bestScore) {
+        bestScore = score;
+        best = cand.text;
+      }
+    }
+
+    const isGreetingOrThanks = /\b(thanks|thank you|shukriya|nice|great|helpful|awesome|good|wow|hello|salam|hi|hey|acha|axha|zabardast|bht|bohat)\b/i.test(lower) && terms.length <= 6;
+    if (best && bestScore >= 2) {
+      const trimmed = best.length > 260 ? best.slice(0, 257).replace(/\s+\S*$/, '') + '...' : best;
+      return isRomanUrdu
+        ? `Shukriya @${name} sawal poochne ke liye! Is guide ke mutabiq: ${trimmed} — Agar is step ke bare mein mazeed detail chahiye to isi thread mein dobara reply karein.`
+        : `Thanks for asking, @${name}! Directly from this guide — ${trimmed} Feel free to reply right here if you'd like to dig into any specific step!`;
+    }
+
+    if (isGreetingOrThanks) {
+      const sum = cleanSnippetText(post.summary || post.metaDescription || post.title);
+      return isRomanUrdu
+        ? `Bohat shukriya @${name}! Khushi hui ke aapko "${post.title}" pasand aaya (${sum}). Agar kisi tool ya step par sawal ho to yahin reply karke zaroor poochein.`
+        : `Really appreciate you reading, @${name}! Glad "${post.title}" was useful. If you run into any question trying these steps, just reply right in this thread!`;
+    }
+
+    const sum = cleanSnippetText(post.summary || post.metaDescription || '');
+    return isRomanUrdu
+      ? `Salam @${name}, comment ka shukriya! Ye guide khaas tor par "${post.title}" par mabni hai — ${sum} Agar aap is topic ke kisi step ke bare mein poochna chahein to isi conversation mein reply karein, ya naye topic ke liye ${contactEmail} par email karein.`
+      : `Thanks for reaching out, @${name}! This specific guide focuses on "${post.title}" — ${sum} You can ask a follow-up question right inside this thread, or email ${contactEmail} if you'd like a new guide on another topic!`;
+  }
+
+  // Contact inquiry grounded across published articles
+  let bestPost = null;
+  let bestScore = 0;
+  for (const p of (posts || [])) {
+    const hay = `${p.title} ${p.summary} ${(p.keywords || []).join(' ')} ${p.category}`.toLowerCase();
+    let sc = 0;
+    for (const term of terms) {
+      if (hay.includes(term)) sc += 2;
+    }
+    if (sc > bestScore) {
+      bestScore = sc;
+      bestPost = p;
+    }
+  }
+  if (bestPost && bestScore >= 2) {
+    return isRomanUrdu
+      ? `Salam ${name}, message ka shukriya! Aapke sawal se milti-julti hamari guide "${bestPost.title}" site par mojood hai (${bestPost.summary}). Mazeed baat ke liye yahin follow-up bhej sakte hain ya ${contactEmail} par raabta karein.`
+      : `Hi ${name}, thanks for writing in! We actually cover this in "${bestPost.title}" — ${bestPost.summary} Feel free to ask a follow-up below or write directly to ${contactEmail}.`;
+  }
+  return isRomanUrdu
+    ? `Salam ${name}, aapka message "${siteName}" desk ko mil gaya hai. Hamari guides AI workflows, online business aur productivity par hoti hain — agar kisi article ke bare mein poochna ho to yahin follow-up likhein ya ${contactEmail} par email karein.`
+    : `Hi ${name}, thanks for contacting ${siteName}! We focus on practical AI workflows, online business systems, and tech guides. Ask any follow-up below or reach our editorial desk directly at ${contactEmail}.`;
+}
+
+async function generateStrictHumanReply(env, origin, { kind, postSlug, postTitle, authorName, userText, threadContext = '', mentionTo = '' }) {
   const posts = await loadStaticJson(env, origin, '/data/posts.json', []);
   const siteCfg = await loadStaticJson(env, origin, '/data/site-config.json', {});
   const siteName = siteCfg.siteName || 'KhanScale Pulse';
   const contactEmail = siteCfg.contactEmail || 'aliirehman74@gmail.com';
 
   let contentScope = '';
+  const post = kind === 'comment'
+    ? posts.find((p) => p.slug === postSlug || p.title === postTitle)
+    : null;
+
   if (kind === 'comment') {
-    const post = posts.find((p) => p.slug === postSlug || p.title === postTitle);
     if (post) {
       const faqText = (post.faqs || []).map((f) => `Q: ${f.q}\nA: ${f.a}`).join('\n');
       contentScope = `CURRENT ARTICLE TITLE: ${post.title}\nCATEGORY: ${post.category}\nSUMMARY: ${post.summary}\nKEYWORDS: ${(post.keywords || []).join(', ')}\nARTICLE BODY:\n${String(post.bodyMarkdown || '').slice(0, 4500)}\n${faqText ? `\nARTICLE FAQS:\n${faqText}` : ''}`;
@@ -515,19 +653,28 @@ async function generateStrictHumanReply(env, origin, { kind, postSlug, postTitle
     'STYLE RULES:',
     '- Write warmly, naturally, and conversationally like a real human author replying directly to a reader. Never sound robotic, corporate, or templated, and NEVER say you are an AI, assistant, or bot.',
     '- Match the reader\'s exact language (English, Urdu, or Roman Urdu). Keep replies concise (2 to 4 natural sentences).',
+    '- If this is a follow-up reply in a thread mentioning someone, naturally continue that exact conversation context.',
     'STRICT CONTENT GROUNDING RULES:',
     '- Answer ONLY based on the facts, steps, and topics covered in the published article/website context provided below.',
     '- Do NOT invent outside claims, statistics, prices, services, or off-topic advice not present in our published content.',
-    '- If the reader asks about something NOT covered in the article/website, politely acknowledge them like a real human author, state briefly what this guide focuses on, and invite them to reply or email ' + contactEmail + ' if they\'d like a dedicated follow-up guide.',
+    '- If the reader asks about something NOT covered in the article/website, politely acknowledge them like a real human author, state briefly what this guide focuses on, and invite them to reply in this thread or email ' + contactEmail + '.',
   ].join('\n');
 
-  const userPrompt = `${contentScope}\n\nREADER NAME: ${authorName || 'Reader'}\nREADER ${kind === 'comment' ? 'COMMENT' : 'MESSAGE'}:\n${userText}`;
+  const userPrompt = [
+    contentScope,
+    threadContext ? `\nCONVERSATION THREAD SO FAR:\n${threadContext}` : '',
+    `\nREADER NAME: ${authorName || 'Reader'}${mentionTo ? ` (replying/mentioning @${mentionTo})` : ''}`,
+    `READER ${kind === 'comment' ? 'COMMENT' : 'MESSAGE'}:\n${userText}`,
+  ].filter(Boolean).join('\n');
 
   const groqKey = (env.GROQ_API_KEY || '').trim();
   if (groqKey) {
     let models = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3-32b', 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
     try {
-      const mRes = await fetch('https://api.groq.com/openai/v1/models', { headers: { Authorization: `Bearer ${groqKey}` } });
+      const mRes = await fetch('https://api.groq.com/openai/v1/models', {
+        headers: { Authorization: `Bearer ${groqKey}` },
+        signal: AbortSignal.timeout(3000),
+      });
       if (mRes.ok) {
         const mJson = await mRes.json();
         const live = (mJson.data || []).map((m) => m.id).filter((id) => id && !/whisper|guard|tts|safeguard|prompt-guard|orpheus/i.test(id));
@@ -535,11 +682,12 @@ async function generateStrictHumanReply(env, origin, { kind, postSlug, postTitle
       }
     } catch { /* fallback */ }
 
-    for (const model of models.slice(0, 5)) {
+    for (const model of models.slice(0, 4)) {
       try {
         const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${groqKey}` },
+          signal: AbortSignal.timeout(4500),
           body: JSON.stringify({
             model,
             messages: [
@@ -563,7 +711,9 @@ async function generateStrictHumanReply(env, origin, { kind, postSlug, postTitle
   if (geminiKey) {
     let candidates = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-2.5-flash'];
     try {
-      const mRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(geminiKey)}`);
+      const mRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(geminiKey)}`, {
+        signal: AbortSignal.timeout(3000),
+      });
       if (mRes.ok) {
         const mJson = await mRes.json();
         const live = (mJson.models || [])
@@ -573,11 +723,12 @@ async function generateStrictHumanReply(env, origin, { kind, postSlug, postTitle
       }
     } catch { /* fallback */ }
 
-    for (const model of candidates.slice(0, 5)) {
+    for (const model of candidates.slice(0, 4)) {
       try {
         const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(4500),
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: systemPrompt }] },
             contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
@@ -593,7 +744,7 @@ async function generateStrictHumanReply(env, origin, { kind, postSlug, postTitle
     }
   }
 
-  return '';
+  return buildGroundedInstantReply({ kind, posts, siteCfg, post, authorName, userText, mentionTo });
 }
 
 export default {
@@ -611,8 +762,9 @@ export default {
     if (url.pathname === '/api/public/comments' && request.method === 'GET') {
       const inbox = await kvGetJson(env, 'inbox', { comments: [], messages: [], subscribers: [] });
       const postId = url.searchParams.get('postId');
-      const comments = postId
-        ? (inbox.comments || []).filter((c) => c.postId === postId || c.postSlug === postId)
+      const postSlug = url.searchParams.get('postSlug');
+      const comments = (postId || postSlug)
+        ? (inbox.comments || []).filter((c) => c.postId === postId || (postSlug && c.postSlug === postSlug) || c.postSlug === postId)
         : (inbox.comments || []);
       return jsonRes({ comments });
     }
@@ -621,7 +773,51 @@ export default {
       const body = await request.json().catch(() => ({}));
       const author = String(body.author || '').trim().slice(0, 80);
       const text = String(body.text || '').trim().slice(0, 1500);
+      const parentId = String(body.parentId || '').trim();
+      const mentionTo = String(body.mentionTo || '').trim().slice(0, 80);
       if (!author || !text) return jsonRes({ error: 'Name and comment are required.' }, 400);
+
+      const inbox = await kvGetJson(env, 'inbox', { comments: [], messages: [], subscribers: [] });
+
+      if (parentId) {
+        const parent = (inbox.comments || []).find((c) => c.id === parentId);
+        const historyLines = parent
+          ? [
+              `${parent.author}: ${parent.text}`,
+              parent.aiReply ? `Editorial: ${parent.aiReply}` : '',
+              ...((parent.replies || []).flatMap((r) => [
+                `${r.author}${r.mentionTo ? ` (@${r.mentionTo})` : ''}: ${r.text}`,
+                r.aiReply ? `Editorial: ${r.aiReply}` : '',
+              ])),
+            ].filter(Boolean).slice(-8).join('\n')
+          : String(body.threadContext || '').trim().slice(0, 2000);
+
+        const aiReply = await generateStrictHumanReply(env, url.origin, {
+          kind: 'comment',
+          postSlug: body.postSlug || parent?.postSlug || '',
+          postTitle: body.postTitle || parent?.postTitle || '',
+          authorName: author,
+          userText: text,
+          threadContext: historyLines,
+          mentionTo: mentionTo || parent?.author || 'Editorial',
+        });
+
+        const replyItem = {
+          id: 'rp_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+          author,
+          mentionTo: mentionTo || parent?.author || 'Editorial',
+          text,
+          aiReply: aiReply || '',
+          createdAt: new Date().toISOString(),
+        };
+
+        if (parent) {
+          parent.replies = [...(parent.replies || []), replyItem];
+          const persisted = await kvPutJson(env, 'inbox', inbox);
+          return jsonRes({ ok: true, item: parent, replyItem, persisted });
+        }
+        return jsonRes({ ok: true, item: null, replyItem, persisted: false });
+      }
 
       const aiReply = await generateStrictHumanReply(env, url.origin, {
         kind: 'comment',
@@ -631,7 +827,6 @@ export default {
         userText: text,
       });
 
-      const inbox = await kvGetJson(env, 'inbox', { comments: [], messages: [], subscribers: [] });
       const item = {
         id: 'cm_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
         postId: body.postId || '',
@@ -640,6 +835,7 @@ export default {
         author,
         text,
         aiReply: aiReply || '',
+        replies: [],
         createdAt: new Date().toISOString(),
       };
       inbox.comments = [item, ...(inbox.comments || [])].slice(0, 200);
@@ -652,12 +848,16 @@ export default {
       const name = String(body.name || '').trim().slice(0, 80);
       const email = String(body.email || '').trim().slice(0, 120);
       const message = String(body.message || '').trim().slice(0, 2000);
+      const threadContext = String(body.threadContext || '').trim().slice(0, 2000);
+      const mentionTo = String(body.mentionTo || '').trim().slice(0, 80);
       if (!name || !email || !message) return jsonRes({ error: 'All fields are required.' }, 400);
 
       const aiReply = await generateStrictHumanReply(env, url.origin, {
         kind: 'contact',
         authorName: name,
         userText: message,
+        threadContext,
+        mentionTo,
       });
 
       const inbox = await kvGetJson(env, 'inbox', { comments: [], messages: [], subscribers: [] });

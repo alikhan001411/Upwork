@@ -13,10 +13,14 @@
   <meta property="og:image" content="https://khanscale-pulse.khanscale-puls.workers.dev/assets/cover-ai-automation.jpg" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="alternate" type="application/rss+xml" title="KhanScale Pulse RSS Feed" href="/rss.xml" />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="manifest" href="./site.webmanifest" />
+  <meta name="theme-color" content="#0F766E" />
   <!--SSR_JSON_LD-->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="preload" as="style" href="./styles.css" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -291,8 +295,9 @@
           <input id="ct-email" type="email" required placeholder="alex@example.com" />
           <label>Message / Question</label>
           <textarea id="ct-message" rows="4" required placeholder="Ask us anything or suggest a guide topic..."></textarea>
-          <button type="submit" class="btn-accent">Send Message</button>
+          <button type="submit" id="btn-ct-submit" class="btn-accent">Send Message</button>
           <div id="ct-reply-box" class="ai-reply-box hidden"></div>
+          <div id="ct-thread-wrap" class="contact-thread hidden"></div>
         </form>
         <div class="side-card">
           <h3>Direct Info</h3>

@@ -347,13 +347,14 @@ async function recordVisit(pageLabel) {
 // =========================================================================
 // STRICT ARTICLE-GROUNDED HUMAN AI AUTO-REPLY HELPER
 // =========================================================================
-function buildStrictContentReplyPrompt(kind, post, authorName, userPrompt) {
+function buildStrictContentReplyPrompt(kind, post, authorName, userPrompt, threadContext = '', mentionTo = '') {
   const siteName = siteConfig.siteName || 'KhanScale Pulse';
   const contactEmail = siteConfig.contactEmail || 'aliirehman74@gmail.com';
   const sys = [
     `You are the real human editorial writer behind "${siteName}" (${contactEmail}).`,
     'Warm, natural, human tone—never robotic or templated, and NEVER call yourself an AI or bot.',
     'Match the reader\'s language (English, Urdu, or Roman Urdu) in 2 to 4 concise, helpful sentences.',
+    'If continuing a thread mentioning someone, respond naturally within that ongoing conversation.',
     'STRICT RULE: Answer ONLY using information from the published article or website catalog below. Do NOT invent outside prices, claims, or off-topic details. If asked something outside this guide, warmly tell them what this guide covers and invite them to reply or email ' + contactEmail + '.',
   ].join('\n');
 
@@ -365,8 +366,67 @@ function buildStrictContentReplyPrompt(kind, post, authorName, userPrompt) {
   }
   return {
     sys,
-    user: `${scope}\n\nREADER NAME: ${authorName || 'Reader'}\nREADER ${kind === 'comment' ? 'COMMENT' : 'MESSAGE'}:\n${userPrompt}`,
+    user: [
+      scope,
+      threadContext ? `\nCONVERSATION THREAD SO FAR:\n${threadContext}` : '',
+      `\nREADER NAME: ${authorName || 'Reader'}${mentionTo ? ` (mentioning @${mentionTo})` : ''}`,
+      `READER ${kind === 'comment' ? 'COMMENT' : 'MESSAGE'}:\n${userPrompt}`,
+    ].filter(Boolean).join('\n'),
   };
+}
+
+function buildLocalGroundedReply(kind, post, authorName, userText) {
+  const siteName = siteConfig.siteName || 'KhanScale Pulse';
+  const contactEmail = siteConfig.contactEmail || 'aliirehman74@gmail.com';
+  const name = authorName || 'friend';
+  const lower = String(userText || '').toLowerCase();
+  const isRomanUrdu = /\b(kya|kaise|kese|hai|hy|nahi|ni|kr|kar|batao|btayein|btaye|shukriya|mujay|mujhe|ap|ye|wo|kitna|waqt|paisay|paise|acha|axha|sahi|madad|bhai|yr|yar|chahie|chahiye|chaye|dobara|bhi|say|se|ko|ka|ki|ke|m|mein)\b/i.test(lower);
+  const tokens = Array.from(new Set(lower.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((w) => w.length >= 3)));
+  const cleanLine = (s) => String(s || '').replace(/^#{1,3}\s+/, '').replace(/\*\*/g, '').replace(/`/g, '').replace(/\s+/g, ' ').trim();
+
+  if (kind === 'comment' && post) {
+    const candidates = [];
+    (post.faqs || []).forEach((f) => { if (f?.q && f?.a) candidates.push(`${f.q} — ${f.a}`); });
+    String(post.bodyMarkdown || '').split('\n').forEach((line) => {
+      const c = cleanLine(line.replace(/^(?:\d+\.|[-*])\s+/, ''));
+      if (c.length >= 28 && !c.startsWith('|---')) candidates.push(c);
+    });
+    let best = '';
+    let bestScore = 0;
+    for (const c of candidates) {
+      const cl = c.toLowerCase();
+      let sc = 0;
+      tokens.forEach((t) => { if (cl.includes(t)) sc += 2; });
+      if (sc > bestScore) { bestScore = sc; best = c; }
+    }
+    if (best && bestScore >= 2) {
+      const short = best.length > 240 ? best.slice(0, 237).replace(/\s+\S*$/, '') + '...' : best;
+      return isRomanUrdu
+        ? `Shukriya @${name} sawal poochne ke liye! Is guide ke mutabiq: ${short} — Agar is step ke bare mein mazeed detail chahiye to isi thread mein reply karein.`
+        : `Thanks for asking, @${name}! Directly from this guide — ${short} Feel free to reply right here if you'd like to dig into any step!`;
+    }
+    const sum = cleanLine(post.summary || post.metaDescription || '');
+    return isRomanUrdu
+      ? `Salam @${name}, comment ka shukriya! Ye guide "${post.title}" par mabni hai — ${sum} Mazeed kisi step ke bare mein poochna ho to yahin reply karein.`
+      : `Thanks for reaching out, @${name}! This guide focuses on "${post.title}" — ${sum} Reply right here in this thread anytime if you have a follow-up question!`;
+  }
+
+  let bestPost = null;
+  let bestScore = 0;
+  for (const p of (posts || [])) {
+    const hay = `${p.title} ${p.summary} ${(p.keywords || []).join(' ')} ${p.category}`.toLowerCase();
+    let sc = 0;
+    tokens.forEach((t) => { if (hay.includes(t)) sc += 2; });
+    if (sc > bestScore) { bestScore = sc; bestPost = p; }
+  }
+  if (bestPost && bestScore >= 2) {
+    return isRomanUrdu
+      ? `Salam ${name}, message ka shukriya! Is topic par hamari guide "${bestPost.title}" site par mojood hai (${bestPost.summary}). Yahin follow-up pooch sakte hain ya ${contactEmail} par email karein.`
+      : `Hi ${name}, thanks for writing in! We cover this in "${bestPost.title}" — ${bestPost.summary} Ask a follow-up below or email ${contactEmail}.`;
+  }
+  return isRomanUrdu
+    ? `Salam ${name}, aapka message ${siteName} desk ko mil gaya hai. Agar kisi published article ke bare mein poochna ho to yahin follow-up likhein ya ${contactEmail} par email karein.`
+    : `Hi ${name}, thanks for contacting ${siteName}! Feel free to ask a follow-up below about any guide on our site, or write to ${contactEmail}.`;
 }
 
 async function callAiTextWithAnyKey(aiKey, sys, userPrompt) {
@@ -446,15 +506,15 @@ async function callAiTextWithAnyKey(aiKey, sys, userPrompt) {
   return '';
 }
 
-async function requestRealAiAutoReply(userPrompt, kind = 'contact', post = null, authorName = 'Reader') {
-  const { sys, user } = buildStrictContentReplyPrompt(kind, post, authorName, userPrompt);
+async function requestRealAiAutoReply(userPrompt, kind = 'contact', post = null, authorName = 'Reader', threadContext = '', mentionTo = '') {
+  const { sys, user } = buildStrictContentReplyPrompt(kind, post, authorName, userPrompt, threadContext, mentionTo);
 
   if (siteConfig.aiWorkerUrl) {
     try {
       const r = await fetch(siteConfig.aiWorkerUrl.replace(/\/+$/, '') + '/reply', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: userPrompt, kind, postSlug: post?.slug, postTitle: post?.title, authorName }),
+        body: JSON.stringify({ prompt: userPrompt, kind, postSlug: post?.slug, postTitle: post?.title, authorName, threadContext, mentionTo }),
       });
       if (r.ok) {
         const j = await r.json();
@@ -515,7 +575,7 @@ async function requestRealAiAutoReply(userPrompt, kind = 'contact', post = null,
       }
     } catch { /* ignore */ }
   }
-  return '';
+  return buildLocalGroundedReply(kind, post, authorName, userPrompt);
 }
 
 // =========================================================================
@@ -662,6 +722,17 @@ function renderAnalyticsPage() {
     : '<p class="muted">No recorded visits yet.</p>';
 }
 
+function buildThreadHistoryText(comment) {
+  return [
+    `${comment.author}: ${comment.text}`,
+    comment.aiReply ? `Editorial: ${comment.aiReply}` : '',
+    ...((comment.replies || []).flatMap((r) => [
+      `${r.author}${r.mentionTo ? ` (@${r.mentionTo})` : ''}: ${r.text}`,
+      r.aiReply ? `Editorial: ${r.aiReply}` : '',
+    ])),
+  ].filter(Boolean).slice(-8).join('\n');
+}
+
 function renderCommentsForPost(post) {
   const host = document.getElementById('comments-section');
   if (siteConfig.features?.showComments === false) {
@@ -669,24 +740,69 @@ function renderCommentsForPost(post) {
     return;
   }
   host.classList.remove('hidden');
+  const savedReaderName = localStorage.getItem('ks_reader_name') || '';
   const postComments = (inbox.comments || []).filter((c) => c.postId === post.id || c.postSlug === post.slug);
+  const totalThreadReplies = postComments.reduce((sum, c) => sum + ((c.replies || []).length), 0);
+
   host.innerHTML = `
-    <h3>Reader Comments (${postComments.length})</h3>
+    <h3>Reader Discussion (${postComments.length + totalThreadReplies})</h3>
+    <p class="muted" style="font-size:0.86rem;margin:-4px 0 12px">Ask anything about this guide — you get an instant reply, and you can <strong>@mention</strong> or continue any conversation thread below.</p>
     <form id="comment-form" class="stack-form">
       <div style="display:grid;grid-template-columns:1fr 2fr;gap:10px">
-        <input id="cm-author" type="text" required placeholder="Your name" />
+        <input id="cm-author" type="text" required placeholder="Your name" value="${escapeHtml(savedReaderName)}" />
         <input id="cm-text" type="text" required placeholder="Ask a question about this article..." />
       </div>
       <button type="submit" id="btn-cm-submit" class="btn-accent" style="width:auto;align-self:flex-start">Post Comment</button>
     </form>
     <div>
-      ${postComments.map((c) => `
-        <div class="comment-item">
+      ${postComments.map((c) => {
+        const displayReply = c.aiReply || buildLocalGroundedReply('comment', post, c.author, c.text);
+        const replies = Array.isArray(c.replies) ? c.replies : [];
+        return `
+        <div class="comment-item" data-comment-id="${escapeHtml(c.id)}">
           <div><strong>${escapeHtml(c.author)}</strong> <span class="muted" style="font-size:0.78rem">${new Date(c.createdAt).toLocaleString()}</span></div>
           <p style="margin:6px 0 0">${escapeHtml(c.text)}</p>
-          ${c.aiReply ? `<div class="ai-reply-box"><strong>Editorial Reply:</strong> ${escapeHtml(c.aiReply)}</div>` : `<div class="muted" style="font-size:0.78rem;margin-top:6px">Received — our editor will reply shortly.</div>`}
+          <div class="ai-reply-box"><strong>Editorial Reply:</strong> ${escapeHtml(displayReply)}</div>
+          <div class="comment-actions-row">
+            <button type="button" class="reply-inline-btn" data-open-reply="${escapeHtml(c.id)}" data-mention="${escapeHtml(c.author)}">Reply / Mention @${escapeHtml(c.author)}</button>
+            <button type="button" class="reply-inline-btn" data-open-reply="${escapeHtml(c.id)}" data-mention="Editorial">Ask Follow-up @Editorial</button>
+          </div>
+          ${replies.length ? `
+            <div class="comment-replies-list">
+              ${replies.map((r) => {
+                const subReply = r.aiReply || buildLocalGroundedReply('comment', post, r.author, r.text);
+                return `
+                  <div class="reply-item">
+                    <div>
+                      ${r.mentionTo ? `<span class="mention-pill">@${escapeHtml(r.mentionTo)}</span>` : ''}
+                      <strong>${escapeHtml(r.author)}</strong>
+                      <span class="muted" style="font-size:0.76rem;margin-left:6px">${new Date(r.createdAt).toLocaleString()}</span>
+                    </div>
+                    <p style="margin:5px 0 0">${escapeHtml(r.text)}</p>
+                    <div class="ai-reply-box"><strong>Editorial Reply:</strong> ${escapeHtml(subReply)}</div>
+                    <div class="comment-actions-row">
+                      <button type="button" class="reply-inline-btn" data-open-reply="${escapeHtml(c.id)}" data-mention="${escapeHtml(r.author)}">Reply @${escapeHtml(r.author)}</button>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          ` : ''}
+          <form class="reply-composer hidden" data-composer-for="${escapeHtml(c.id)}">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+              <span style="font-size:0.82rem;font-weight:600">Continuing this thread — mentioning <span class="mention-pill" data-mention-label>@${escapeHtml(c.author)}</span></span>
+              <button type="button" class="btn-outline" data-cancel-reply="${escapeHtml(c.id)}" style="padding:4px 10px;font-size:0.76rem">Cancel</button>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 2fr;gap:8px">
+              <input type="text" required class="reply-author-input" placeholder="Your name" value="${escapeHtml(savedReaderName || c.author)}" />
+              <input type="text" required class="reply-text-input" placeholder="Write your follow-up question..." />
+            </div>
+            <input type="hidden" class="reply-mention-input" value="${escapeHtml(c.author)}" />
+            <button type="submit" class="btn-accent reply-submit-btn" style="width:auto;align-self:flex-start;padding:7px 14px;font-size:0.82rem">Send Follow-up Reply</button>
+          </form>
         </div>
-      `).join('')}
+      `;
+      }).join('')}
     </div>
   `;
 
@@ -695,8 +811,9 @@ function renderCommentsForPost(post) {
     const author = document.getElementById('cm-author').value.trim();
     const text = document.getElementById('cm-text').value.trim();
     if (!author || !text) return;
+    localStorage.setItem('ks_reader_name', author);
     const submitBtn = document.getElementById('btn-cm-submit');
-    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Posting...'; }
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Replying...'; }
 
     let savedItem = null;
     if (!isLocalServer) {
@@ -722,18 +839,115 @@ function renderCommentsForPost(post) {
         postTitle: post.title,
         author,
         text,
-        aiReply: reply || '',
+        aiReply: reply || buildLocalGroundedReply('comment', post, author, text),
+        replies: [],
         createdAt: new Date().toISOString(),
       };
     } else if (!savedItem.aiReply) {
-      const localReply = await requestRealAiAutoReply(text, 'comment', post, author);
-      if (localReply) savedItem.aiReply = localReply;
+      savedItem.aiReply = await requestRealAiAutoReply(text, 'comment', post, author);
     }
 
     inbox.comments = [savedItem, ...(inbox.comments || []).filter((c) => c.id !== savedItem.id)];
     if (isLocalServer) await saveSiteFile('data/inbox.json', inbox);
     else localStorage.setItem('ks_site_inbox_local', JSON.stringify(inbox));
     renderCommentsForPost(post);
+  });
+
+  host.querySelectorAll('[data-open-reply]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const cid = btn.getAttribute('data-open-reply');
+      const mentionTarget = btn.getAttribute('data-mention') || 'Editorial';
+      host.querySelectorAll('.reply-composer').forEach((f) => f.classList.add('hidden'));
+      const form = host.querySelector(`.reply-composer[data-composer-for="${CSS.escape(cid)}"]`);
+      if (!form) return;
+      form.classList.remove('hidden');
+      const mentionInput = form.querySelector('.reply-mention-input');
+      const mentionLabel = form.querySelector('[data-mention-label]');
+      if (mentionInput) mentionInput.value = mentionTarget;
+      if (mentionLabel) mentionLabel.textContent = `@${mentionTarget}`;
+      const textInput = form.querySelector('.reply-text-input');
+      if (textInput) {
+        if (!textInput.value.trim()) textInput.placeholder = `Reply to @${mentionTarget} in this thread...`;
+        textInput.focus();
+      }
+    });
+  });
+
+  host.querySelectorAll('[data-cancel-reply]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const cid = btn.getAttribute('data-cancel-reply');
+      const form = host.querySelector(`.reply-composer[data-composer-for="${CSS.escape(cid)}"]`);
+      if (form) form.classList.add('hidden');
+    });
+  });
+
+  host.querySelectorAll('.reply-composer').forEach((form) => {
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const parentId = form.getAttribute('data-composer-for');
+      const parent = (inbox.comments || []).find((c) => c.id === parentId);
+      if (!parent) return;
+      const author = form.querySelector('.reply-author-input')?.value.trim() || 'Reader';
+      const text = form.querySelector('.reply-text-input')?.value.trim();
+      const mentionTo = form.querySelector('.reply-mention-input')?.value.trim() || parent.author;
+      if (!text) return;
+      localStorage.setItem('ks_reader_name', author);
+
+      const submitBtn = form.querySelector('.reply-submit-btn');
+      if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Replying...'; }
+
+      const threadContext = buildThreadHistoryText(parent);
+      let updatedParent = null;
+      let replyItem = null;
+
+      if (!isLocalServer) {
+        try {
+          const res = await fetch('/api/public/comment', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              parentId,
+              mentionTo,
+              threadContext,
+              postId: post.id,
+              postSlug: post.slug,
+              postTitle: post.title,
+              author,
+              text,
+            }),
+          });
+          if (res.ok) {
+            const j = await res.json();
+            if (j?.item) updatedParent = j.item;
+            if (j?.replyItem) replyItem = j.replyItem;
+          }
+        } catch { /* fallback below */ }
+      }
+
+      if (!replyItem) {
+        const aiReply = await requestRealAiAutoReply(text, 'comment', post, author, threadContext, mentionTo);
+        replyItem = {
+          id: 'rp_' + Date.now(),
+          author,
+          mentionTo,
+          text,
+          aiReply: aiReply || buildLocalGroundedReply('comment', post, author, text),
+          createdAt: new Date().toISOString(),
+        };
+      } else if (!replyItem.aiReply) {
+        replyItem.aiReply = await requestRealAiAutoReply(text, 'comment', post, author, threadContext, mentionTo);
+      }
+
+      if (updatedParent) {
+        inbox.comments = (inbox.comments || []).map((c) => (c.id === parentId ? updatedParent : c));
+      } else {
+        parent.replies = [...(parent.replies || []), replyItem];
+      }
+
+      if (isLocalServer) await saveSiteFile('data/inbox.json', inbox);
+      else localStorage.setItem('ks_site_inbox_local', JSON.stringify(inbox));
+      renderCommentsForPost(post);
+    });
   });
 }
 
@@ -880,12 +1094,18 @@ window.openPost = async (slug) => {
 
   if (!isLocalServer) {
     try {
-      const r = await fetch(`/api/public/comments?postId=${encodeURIComponent(post.id)}`);
+      const r = await fetch(`/api/public/comments?postId=${encodeURIComponent(post.id)}&postSlug=${encodeURIComponent(post.slug)}`);
       if (r.ok) {
         const j = await r.json();
         if (Array.isArray(j.comments)) {
           const map = new Map();
-          [...j.comments, ...(inbox.comments || [])].forEach((c) => { if (c?.id && !map.has(c.id)) map.set(c.id, c); });
+          [...(inbox.comments || []), ...j.comments].forEach((c) => {
+            if (!c?.id) return;
+            const prev = map.get(c.id);
+            if (!prev || ((c.replies || []).length >= (prev.replies || []).length)) {
+              map.set(c.id, c);
+            }
+          });
           inbox.comments = Array.from(map.values()).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
           renderCommentsForPost(post);
         }
@@ -1017,16 +1237,109 @@ document.getElementById('newsletter-form').addEventListener('submit', async (ev)
   document.getElementById('nl-status').textContent = 'Subscribed! Thanks for joining.';
 });
 
+let activeContactThread = [];
+
+function renderContactThread(replyBox, threadWrap, name, email) {
+  if (!threadWrap || !activeContactThread.length) return;
+  threadWrap.classList.remove('hidden');
+  threadWrap.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <strong>Conversation Thread (@Editorial Desk)</strong>
+      <button type="button" id="btn-ct-reset" class="btn-outline" style="padding:4px 10px;font-size:0.76rem">New Topic</button>
+    </div>
+    ${activeContactThread.map((m) => `
+      <div class="${m.role === 'editorial' ? 'ai-reply-box' : 'reply-item'}">
+        ${m.mentionTo ? `<span class="mention-pill">@${escapeHtml(m.mentionTo)}</span>` : ''}
+        <strong>${escapeHtml(m.role === 'editorial' ? 'Editorial Desk' : m.author)}:</strong>
+        ${escapeHtml(m.text)}
+      </div>
+    `).join('')}
+    <div class="reply-composer" style="margin-top:4px">
+      <div style="font-size:0.82rem;font-weight:600">Continue this conversation mentioning <span class="mention-pill">@Editorial</span></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input id="ct-followup-input" type="text" placeholder="Ask a follow-up question right here..." style="flex:1;min-width:200px" />
+        <button type="button" id="btn-ct-followup" class="btn-accent" style="width:auto">Reply in Thread</button>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('btn-ct-reset')?.addEventListener('click', () => {
+    activeContactThread = [];
+    threadWrap.classList.add('hidden');
+    threadWrap.innerHTML = '';
+    replyBox?.classList.add('hidden');
+    document.getElementById('ct-message')?.focus();
+  });
+
+  const sendFollowup = async () => {
+    const fInput = document.getElementById('ct-followup-input');
+    const fBtn = document.getElementById('btn-ct-followup');
+    const followMsg = fInput?.value.trim();
+    if (!followMsg) return;
+    if (fBtn) { fBtn.disabled = true; fBtn.textContent = 'Replying...'; }
+
+    const threadContext = activeContactThread
+      .slice(-8)
+      .map((t) => `${t.role === 'editorial' ? 'Editorial' : t.author}: ${t.text}`)
+      .join('\n');
+
+    let savedItem = null;
+    if (!isLocalServer) {
+      try {
+        const res = await fetch('/api/public/contact', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, email, message: followMsg, threadContext, mentionTo: 'Editorial' }),
+        });
+        if (res.ok) {
+          const j = await res.json();
+          if (j?.item) savedItem = j.item;
+        }
+      } catch { /* fallback below */ }
+    }
+    if (!savedItem) {
+      const reply = await requestRealAiAutoReply(followMsg, 'contact', null, name, threadContext, 'Editorial');
+      savedItem = {
+        id: 'msg_' + Date.now(),
+        name,
+        email,
+        message: followMsg,
+        aiReply: reply || buildLocalGroundedReply('contact', null, name, followMsg),
+        createdAt: new Date().toISOString(),
+      };
+    } else if (!savedItem.aiReply) {
+      savedItem.aiReply = await requestRealAiAutoReply(followMsg, 'contact', null, name, threadContext, 'Editorial');
+    }
+
+    inbox.messages = [savedItem, ...(inbox.messages || []).filter((m) => m.id !== savedItem.id)];
+    if (isLocalServer) await saveSiteFile('data/inbox.json', inbox);
+    else localStorage.setItem('ks_site_inbox_local', JSON.stringify(inbox));
+
+    activeContactThread.push({ role: 'user', author: name, mentionTo: 'Editorial', text: followMsg });
+    activeContactThread.push({ role: 'editorial', author: 'Editorial', mentionTo: name, text: savedItem.aiReply });
+    renderContactThread(replyBox, threadWrap, name, email);
+  };
+
+  document.getElementById('btn-ct-followup')?.addEventListener('click', sendFollowup);
+  document.getElementById('ct-followup-input')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); sendFollowup(); }
+  });
+}
+
 document.getElementById('contact-form').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const name = document.getElementById('ct-name').value.trim();
   const email = document.getElementById('ct-email').value.trim();
   const message = document.getElementById('ct-message').value.trim();
   if (!name || !email || !message) return;
+  localStorage.setItem('ks_reader_name', name);
 
   const replyBox = document.getElementById('ct-reply-box');
+  const threadWrap = document.getElementById('ct-thread-wrap');
+  const submitBtn = document.getElementById('btn-ct-submit');
+  if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Sending...'; }
   replyBox.classList.remove('hidden');
-  replyBox.textContent = 'Sending message...';
+  replyBox.textContent = 'Preparing your editorial reply...';
 
   let savedItem = null;
   if (!isLocalServer) {
@@ -1050,22 +1363,25 @@ document.getElementById('contact-form').addEventListener('submit', async (ev) =>
       name,
       email,
       message,
-      aiReply: reply || '',
+      aiReply: reply || buildLocalGroundedReply('contact', null, name, message),
       createdAt: new Date().toISOString(),
     };
   } else if (!savedItem.aiReply) {
-    const localReply = await requestRealAiAutoReply(message, 'contact', null, name);
-    if (localReply) savedItem.aiReply = localReply;
+    savedItem.aiReply = await requestRealAiAutoReply(message, 'contact', null, name);
   }
 
   inbox.messages = [savedItem, ...(inbox.messages || []).filter((m) => m.id !== savedItem.id)];
   if (isLocalServer) await saveSiteFile('data/inbox.json', inbox);
   else localStorage.setItem('ks_site_inbox_local', JSON.stringify(inbox));
 
-  replyBox.innerHTML = savedItem.aiReply
-    ? `<strong>Editorial Reply:</strong> ${escapeHtml(savedItem.aiReply)}`
-    : 'Message received! Thank you for reaching out — our editor will reply shortly.';
+  replyBox.innerHTML = `<strong>Editorial Reply:</strong> ${escapeHtml(savedItem.aiReply)}`;
+  activeContactThread = [
+    { role: 'user', author: name, mentionTo: 'Editorial', text: message },
+    { role: 'editorial', author: 'Editorial', mentionTo: name, text: savedItem.aiReply },
+  ];
+  renderContactThread(replyBox, threadWrap, name, email);
   document.getElementById('ct-message').value = '';
+  if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Send Message'; }
 });
 
 function hydrateCreatorPublisherForm() {
@@ -1498,8 +1814,8 @@ function renderCreatorInbox(cloudStatus = null) {
       statusCard.innerHTML = `
         <div><strong>24/7 Cloud Agent &amp; Shared Inbox Status:</strong></div>
         <div class="muted" style="font-size:0.86rem;margin-top:4px">
-          Shared Database (<code>SITE_KV</code>): <strong>${kvOk ? 'Connected (Permanent across all devices)' : 'Not bound yet (Bind free KV "SITE_KV" in Cloudflare Settings -> Bindings)'}</strong><br/>
-          24/7 Instant Auto-Reply Agent: <strong>${aiOk ? 'Active (Replies automatically from server)' : 'Not set yet (Add secret GROQ_API_KEY or GEMINI_API_KEY in Cloudflare -> Variables & Secrets)'}</strong>
+          Shared Database (<code>SITE_KV</code>): <strong>${kvOk ? 'Connected (Permanent across all devices)' : 'Not bound yet (Instant replies still work, bind KV "SITE_KV" in Cloudflare Settings -> Bindings for cross-phone inbox sync)'}</strong><br/>
+          24/7 Instant Auto-Reply Agent: <strong>${aiOk ? 'Full Cloud AI Active (LLM + Instant Grounded Fallback)' : 'Instant Article-Grounded Mode Active (Add GROQ_API_KEY in Cloudflare -> Variables & Secrets to upgrade to full LLM)'}</strong>
         </div>`;
     } else {
       statusCard.innerHTML = '<strong>Cloud Worker Active</strong> — Checking storage &amp; auto-reply status...';
@@ -1524,7 +1840,22 @@ function renderCreatorInbox(cloudStatus = null) {
         <div class="comment-item">
           <div><strong>${escapeHtml(c.author)}</strong> <span class="muted" style="font-size:0.78rem">on "${escapeHtml(c.postTitle || 'Article')}" • ${new Date(c.createdAt).toLocaleString()}</span></div>
           <p style="margin:4px 0">${escapeHtml(c.text)}</p>
-          ${c.aiReply ? `<div class="ai-reply-box"><strong>Auto-Reply:</strong> ${escapeHtml(c.aiReply)}</div>` : `<div class="muted" style="font-size:0.78rem">Pending reply</div>`}
+          ${c.aiReply ? `<div class="ai-reply-box"><strong>Editorial Reply:</strong> ${escapeHtml(c.aiReply)}</div>` : `<div class="muted" style="font-size:0.78rem">Pending reply</div>`}
+          ${(c.replies || []).length ? `
+            <div class="comment-replies-list">
+              ${c.replies.map((r) => `
+                <div class="reply-item">
+                  <div>${r.mentionTo ? `<span class="mention-pill">@${escapeHtml(r.mentionTo)}</span>` : ''}<strong>${escapeHtml(r.author)}</strong></div>
+                  <p style="margin:4px 0">${escapeHtml(r.text)}</p>
+                  ${r.aiReply ? `<div class="ai-reply-box"><strong>Reply:</strong> ${escapeHtml(r.aiReply)}</div>` : ''}
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+          <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
+            <input type="text" class="cr-manual-input" data-manual-kind="comment" data-manual-id="${escapeHtml(c.id)}" placeholder="Write/update custom reply as author..." style="flex:1;min-width:180px;font-size:0.84rem;padding:6px 10px" />
+            <button type="button" class="btn-outline cr-manual-save" data-manual-kind="comment" data-manual-id="${escapeHtml(c.id)}" style="padding:6px 12px;font-size:0.8rem">Save Reply</button>
+          </div>
         </div>
       `).join('')
       : '<p class="muted">No reader comments yet.</p>';
@@ -1537,7 +1868,11 @@ function renderCreatorInbox(cloudStatus = null) {
         <div class="comment-item">
           <div><strong>${escapeHtml(m.name)}</strong> <span class="muted" style="font-size:0.78rem">(${escapeHtml(m.email)}) • ${new Date(m.createdAt).toLocaleString()}</span></div>
           <p style="margin:4px 0">${escapeHtml(m.message)}</p>
-          ${m.aiReply ? `<div class="ai-reply-box"><strong>Auto-Reply:</strong> ${escapeHtml(m.aiReply)}</div>` : `<div class="muted" style="font-size:0.78rem">Pending reply</div>`}
+          ${m.aiReply ? `<div class="ai-reply-box"><strong>Editorial Reply:</strong> ${escapeHtml(m.aiReply)}</div>` : `<div class="muted" style="font-size:0.78rem">Pending reply</div>`}
+          <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
+            <input type="text" class="cr-manual-input" data-manual-kind="message" data-manual-id="${escapeHtml(m.id)}" placeholder="Write/update custom reply as author..." style="flex:1;min-width:180px;font-size:0.84rem;padding:6px 10px" />
+            <button type="button" class="btn-outline cr-manual-save" data-manual-kind="message" data-manual-id="${escapeHtml(m.id)}" style="padding:6px 12px;font-size:0.8rem">Save Reply</button>
+          </div>
         </div>
       `).join('')
       : '<p class="muted">No contact messages yet.</p>';
@@ -1552,6 +1887,36 @@ function renderCreatorInbox(cloudStatus = null) {
         }).join('')
       : '<p class="muted">No subscribers yet.</p>';
   }
+
+  document.querySelectorAll('.cr-manual-save').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const kind = btn.getAttribute('data-manual-kind');
+      const id = btn.getAttribute('data-manual-id');
+      const input = document.querySelector(`.cr-manual-input[data-manual-kind="${kind}"][data-manual-id="${CSS.escape(id)}"]`);
+      const text = input?.value.trim();
+      if (!text) return;
+      btn.disabled = true;
+      btn.textContent = 'Saving...';
+      if (kind === 'comment') {
+        const target = (inbox.comments || []).find((c) => c.id === id);
+        if (target) target.aiReply = text;
+      } else {
+        const target = (inbox.messages || []).find((m) => m.id === id);
+        if (target) target.aiReply = text;
+      }
+      if (isLocalServer) {
+        await saveSiteFile('data/inbox.json', inbox);
+      } else {
+        localStorage.setItem('ks_site_inbox_local', JSON.stringify(inbox));
+        await fetch('/api/creator/inbox-update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ kind, id, aiReply: text }),
+        }).catch(() => {});
+      }
+      renderCreatorInbox(cloudStatus);
+    });
+  });
 }
 
 async function loadCreatorDataAndRender() {
