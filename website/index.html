@@ -104,6 +104,7 @@
       </div>
 
       <div id="creator-unlocked-area">
+        <div id="creator-cloud-status" class="side-card" style="margin-bottom:16px"></div>
         <div id="analytics-kpis" class="kpi-grid"></div>
         <div class="analytics-panels">
           <div class="side-card">
@@ -118,6 +119,34 @@
         <div class="side-card" style="margin-top:16px">
           <h3>Recent Visitor Activity</h3>
           <div id="recent-visits-list" class="visits-table"></div>
+        </div>
+
+        <div class="side-card" style="margin-top:16px">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">
+            <div>
+              <h3 style="margin:0">Reader Comments, Messages &amp; Subscribers</h3>
+              <p class="muted" style="margin:4px 0 0;font-size:0.86rem">Every visitor comment, contact form inquiry, and email subscriber appears here.</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn-outline" id="btn-cr-refresh-inbox">Refresh Inbox</button>
+              <button type="button" class="btn-accent" id="btn-cr-autoreply-all">Auto-Reply Pending (Human Agent)</button>
+            </div>
+          </div>
+          <div id="cr-inbox-status" class="mini-note" style="margin-bottom:10px"></div>
+          <div class="analytics-panels">
+            <div class="side-card">
+              <h4>Reader Comments (<span id="cr-comments-count">0</span>)</h4>
+              <div id="cr-comments-list" class="visits-table"></div>
+            </div>
+            <div class="side-card">
+              <h4>Contact Messages (<span id="cr-messages-count">0</span>)</h4>
+              <div id="cr-messages-list" class="visits-table"></div>
+            </div>
+          </div>
+          <div class="side-card" style="margin-top:12px">
+            <h4>Newsletter Subscribers (<span id="cr-subs-count">0</span>)</h4>
+            <div id="cr-subscribers-list" class="cat-bar" style="margin:8px 0 0"></div>
+          </div>
         </div>
 
         <div class="side-card" style="margin-top:16px">

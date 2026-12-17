@@ -193,21 +193,26 @@
     const items = [
       ...(webInbox.comments || []).map((c) => ({ type: 'Comment', who: c.author, ctx: c.postTitle, text: c.text, reply: c.aiReply, ts: c.createdAt })),
       ...(webInbox.messages || []).map((m) => ({ type: 'Contact', who: `${m.name} (${m.email})`, ctx: 'Contact Form', text: m.message, reply: m.aiReply, ts: m.createdAt })),
+      ...(webInbox.subscribers || []).map((s) => {
+        const email = typeof s === 'string' ? s : s.email;
+        const ts = typeof s === 'object' && s.subscribedAt ? s.subscribedAt : new Date().toISOString();
+        return { type: 'Subscriber', who: email, ctx: 'Weekly Trend Brief', text: 'Subscribed to newsletter', reply: '', ts };
+      }),
     ].sort((a, b) => new Date(b.ts) - new Date(a.ts));
 
     inboxHost.innerHTML = items.length
-      ? items.slice(0, 8).map((it) => `
+      ? items.slice(0, 12).map((it) => `
         <div class="provider-card">
           <div class="pill-row">
             <span class="pill">${escapeHtml(it.type)}</span>
-            <span class="pill amber">${it.reply ? 'Replied' : 'Pending'}</span>
+            ${it.type === 'Subscriber' ? '' : `<span class="pill amber">${it.reply ? 'Replied' : 'Pending'}</span>`}
           </div>
           <strong>${escapeHtml(it.who)}</strong> <span class="muted">(${escapeHtml(it.ctx || '')})</span>
           <p style="margin:4px 0">${escapeHtml(it.text)}</p>
           ${it.reply ? `<div class="hook-box" style="font-size:0.84rem"><strong>Reply:</strong> ${escapeHtml(it.reply)}</div>` : ''}
         </div>
       `).join('')
-      : '<div class="muted">No visitor comments or messages yet.</div>';
+      : '<div class="muted">No visitor comments, messages, or subscribers yet.</div>';
   }
 
   // =========================================================================
@@ -547,11 +552,22 @@
     try {
       await loadAllWebsiteData();
       let count = 0;
+      const strictSys = [
+        `You are the real human editorial writer behind "${webConfig.siteName || 'KhanScale Pulse'}" (${webConfig.contactEmail || 'aliirehman74@gmail.com'}).`,
+        'Write warmly and naturally like a real human author—never robotic and NEVER call yourself an AI or bot.',
+        'Match the visitor\'s language (English, Urdu, or Roman Urdu) in 2-4 concise sentences.',
+        'STRICT RULE: Answer ONLY using facts from our published article/website context provided. If asked something outside our article, politely state what our guide covers and invite them to email or ask about our topics.',
+      ].join('\n');
+
       for (const c of (webInbox.comments || [])) {
         if (c.aiReply) continue;
+        const post = webPosts.find((p) => p.id === c.postId || p.title === c.postTitle);
+        const articleScope = post
+          ? `ARTICLE TITLE: ${post.title}\nSUMMARY: ${post.summary}\nCONTENT:\n${String(post.bodyMarkdown || '').slice(0, 3500)}`
+          : `ARTICLE TITLE: ${c.postTitle}`;
         const r = await callAiJson(
-          `Article: ${c.postTitle}\nReader ${c.author} commented: ${c.text}`,
-          `Reply warmly & concisely like the human editor of ${webConfig.siteName || 'our blog'}. Match reader language.`,
+          `${articleScope}\n\nReader ${c.author} commented: ${c.text}`,
+          strictSys,
           WEB_SCHEMAS.replyDraft,
           'Replying to comment'
         );
@@ -560,9 +576,10 @@
       }
       for (const m of (webInbox.messages || [])) {
         if (m.aiReply) continue;
+        const catalog = webPosts.slice(0, 10).map((p) => `- "${p.title}": ${p.summary}`).join('\n');
         const r = await callAiJson(
-          `Contact message from ${m.name}: ${m.message}`,
-          `Reply warmly & concisely like the human site owner of ${webConfig.siteName || 'our blog'}. Match sender language.`,
+          `PUBLISHED ARTICLES:\n${catalog}\n\nContact message from ${m.name}: ${m.message}`,
+          strictSys,
           WEB_SCHEMAS.replyDraft,
           'Replying to contact message'
         );
@@ -571,7 +588,7 @@
       }
       await writeSiteFile('data/inbox.json', webInbox);
       renderWebAnalyticsAdmin();
-      showBanner(count ? `AI replied to ${count} reader message(s)/comment(s)!` : 'No pending comments or messages right now.');
+      showBanner(count ? `Human Editorial Agent replied to ${count} reader message(s)/comment(s)!` : 'No pending comments or messages right now.');
     } catch (e) { showBanner(e.message, true); } finally { busy = false; }
   });
 

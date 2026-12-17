@@ -1,7 +1,9 @@
 {
   "name": "khanscale-pulse",
+  "main": "website/cloudflare-worker.js",
   "compatibility_date": "2026-12-01",
   "assets": {
-    "directory": "./website"
+    "directory": "./website",
+    "binding": "ASSETS"
   }
 }

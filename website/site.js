@@ -198,29 +198,134 @@ async function recordVisit(pageLabel) {
 
   if (isLocalServer) {
     await saveSiteFile('data/analytics.json', analytics);
-  } else if (siteConfig.aiWorkerUrl) {
-    fetch(siteConfig.aiWorkerUrl.replace(/\/+$/, '') + '/visit', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ page: pageLabel, country: geo.country, city: geo.city, source }),
-    }).catch(() => {});
   } else {
-    localStorage.setItem('ks_site_analytics_local', JSON.stringify(analytics));
+    try {
+      const apiBase = (siteConfig.aiWorkerUrl || '').replace(/\/+$/, '');
+      const r = await fetch(`${apiBase}/api/public/visit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ page: pageLabel, country: geo.country, city: geo.city, source, isNewSession }),
+      });
+      if (!r.ok) throw new Error('visit fallback');
+    } catch {
+      localStorage.setItem('ks_site_analytics_local', JSON.stringify(analytics));
+    }
   }
   renderSidebarStats();
   if (document.getElementById('view-analytics').classList.contains('active')) renderAnalyticsPage();
 }
 
 // =========================================================================
-// AI AUTO-REPLY HELPER (LOCAL VIA GIGFORGE KEYS OR CLOUD WORKER)
+// STRICT ARTICLE-GROUNDED HUMAN AI AUTO-REPLY HELPER
 // =========================================================================
-async function requestRealAiAutoReply(userPrompt, contextText) {
+function buildStrictContentReplyPrompt(kind, post, authorName, userPrompt) {
+  const siteName = siteConfig.siteName || 'KhanScale Pulse';
+  const contactEmail = siteConfig.contactEmail || 'aliirehman74@gmail.com';
+  const sys = [
+    `You are the real human editorial writer behind "${siteName}" (${contactEmail}).`,
+    'Warm, natural, human tone—never robotic or templated, and NEVER call yourself an AI or bot.',
+    'Match the reader\'s language (English, Urdu, or Roman Urdu) in 2 to 4 concise, helpful sentences.',
+    'STRICT RULE: Answer ONLY using information from the published article or website catalog below. Do NOT invent outside prices, claims, or off-topic details. If asked something outside this guide, warmly tell them what this guide covers and invite them to reply or email ' + contactEmail + '.',
+  ].join('\n');
+
+  let scope = '';
+  if (kind === 'comment' && post) {
+    scope = `ARTICLE TITLE: ${post.title}\nSUMMARY: ${post.summary || ''}\nCONTENT:\n${String(post.bodyMarkdown || '').slice(0, 4200)}`;
+  } else {
+    scope = `WEBSITE: ${siteName} (${siteConfig.tagline || ''})\nPUBLISHED ARTICLES:\n${posts.slice(0, 10).map((p) => `- "${p.title}": ${p.summary}`).join('\n')}`;
+  }
+  return {
+    sys,
+    user: `${scope}\n\nREADER NAME: ${authorName || 'Reader'}\nREADER ${kind === 'comment' ? 'COMMENT' : 'MESSAGE'}:\n${userPrompt}`,
+  };
+}
+
+async function callAiTextWithAnyKey(aiKey, sys, userPrompt) {
+  const cleanKey = String(aiKey || '').trim();
+  if (!cleanKey) return '';
+  if (cleanKey.startsWith('AIza')) {
+    let models = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-2.5-flash'];
+    try {
+      const mRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(cleanKey)}`);
+      if (mRes.ok) {
+        const mj = await mRes.json();
+        const live = (mj.models || []).filter((m) => (m.supportedGenerationMethods || []).includes('generateContent') && !/embed|imagen|veo|tts|audio/i.test(m.name || '')).map((m) => String(m.name).replace(/^models\//, ''));
+        if (live.length) models = [...new Set([...live.filter((n) => /flash|hydrogen|gemini/i.test(n)), ...models])];
+      }
+    } catch { /* fallback */ }
+    for (const model of models.slice(0, 5)) {
+      try {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cleanKey)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: sys }] },
+            contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+            generationConfig: { temperature: 0.55, maxOutputTokens: 240 },
+          }),
+        });
+        if (res.ok) {
+          const j = await res.json();
+          const t = j?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+          if (t) return t;
+        }
+      } catch { /* try next */ }
+    }
+    return '';
+  }
+
+  let endpoint = 'https://api.groq.com/openai/v1/chat/completions';
+  let models = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3-32b', 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
+  if (cleanKey.startsWith('sk-or-')) {
+    endpoint = 'https://openrouter.ai/api/v1/chat/completions';
+    models = ['openrouter/free', 'google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-lightning:free'];
+  } else if (cleanKey.startsWith('csk-')) {
+    endpoint = 'https://api.cerebras.ai/v1/chat/completions';
+    models = ['gpt-oss-120b', 'qwen-3-32b', 'llama-3.3-70b'];
+  } else if (cleanKey.startsWith('nvapi-')) {
+    endpoint = 'https://integrate.api.nvidia.com/v1/chat/completions';
+    models = ['nvidia/nemotron-3.5-lightning-30b-a3b', 'meta/llama-3.3-70b-instruct'];
+  } else {
+    try {
+      const mRes = await fetch('https://api.groq.com/openai/v1/models', { headers: { Authorization: `Bearer ${cleanKey}` } });
+      if (mRes.ok) {
+        const mj = await mRes.json();
+        const live = (mj.data || []).map((m) => m.id).filter((id) => id && !/whisper|guard|tts|safeguard|prompt-guard|orpheus/i.test(id));
+        if (live.length) models = [...new Set([...models.filter((m) => live.includes(m)), ...live])];
+      }
+    } catch { /* fallback */ }
+  }
+  for (const model of models.slice(0, 5)) {
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cleanKey}` },
+        body: JSON.stringify({
+          model,
+          messages: [{ role: 'system', content: sys }, { role: 'user', content: userPrompt }],
+          max_tokens: 240,
+          temperature: 0.55,
+        }),
+      });
+      if (res.ok) {
+        const j = await res.json();
+        const t = j?.choices?.[0]?.message?.content?.trim();
+        if (t) return t;
+      }
+    } catch { /* try next */ }
+  }
+  return '';
+}
+
+async function requestRealAiAutoReply(userPrompt, kind = 'contact', post = null, authorName = 'Reader') {
+  const { sys, user } = buildStrictContentReplyPrompt(kind, post, authorName, userPrompt);
+
   if (siteConfig.aiWorkerUrl) {
     try {
       const r = await fetch(siteConfig.aiWorkerUrl.replace(/\/+$/, '') + '/reply', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: userPrompt, context: contextText }),
+        body: JSON.stringify({ prompt: userPrompt, kind, postSlug: post?.slug, postTitle: post?.title, authorName }),
       });
       if (r.ok) {
         const j = await r.json();
@@ -228,6 +333,14 @@ async function requestRealAiAutoReply(userPrompt, contextText) {
       }
     } catch { /* fall through */ }
   }
+
+  try {
+    const crCfg = JSON.parse(localStorage.getItem('ks_creator_pub_cfg') || '{}');
+    if (crCfg.aiKey) {
+      const r = await callAiTextWithAnyKey(crCfg.aiKey, sys, user);
+      if (r) return r;
+    }
+  } catch { /* ignore */ }
 
   if (isLocalServer) {
     try {
@@ -237,7 +350,6 @@ async function requestRealAiAutoReply(userPrompt, contextText) {
       for (const p of ready) {
         for (const model of (p.models || []).slice(0, 2)) {
           try {
-            const sys = `You are the friendly human editor of "${siteConfig.siteName || 'KhanScale Pulse'}". Reply concisely (2-3 sentences), warmly, and match the visitor's language (English, Urdu, or Roman Urdu).`;
             const reqPayload = p.kind === 'gemini'
               ? {
                   url: `${p.endpoint}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(p.apiKey)}`,
@@ -245,7 +357,7 @@ async function requestRealAiAutoReply(userPrompt, contextText) {
                   headers: { 'Content-Type': 'application/json' },
                   body: {
                     systemInstruction: { parts: [{ text: sys }] },
-                    contents: [{ role: 'user', parts: [{ text: `Context: ${contextText}\nVisitor: ${userPrompt}` }] }],
+                    contents: [{ role: 'user', parts: [{ text: user }] }],
                   },
                 }
               : {
@@ -254,11 +366,8 @@ async function requestRealAiAutoReply(userPrompt, contextText) {
                   headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${p.apiKey}` },
                   body: {
                     model,
-                    messages: [
-                      { role: 'system', content: sys },
-                      { role: 'user', content: `Context: ${contextText}\nVisitor: ${userPrompt}` },
-                    ],
-                    max_tokens: 220,
+                    messages: [{ role: 'system', content: sys }, { role: 'user', content: user }],
+                    max_tokens: 240,
                   },
                 };
             const resp = await fetch('/api/proxy', {
@@ -407,22 +516,22 @@ function renderCommentsForPost(post) {
     return;
   }
   host.classList.remove('hidden');
-  const postComments = (inbox.comments || []).filter((c) => c.postId === post.id);
+  const postComments = (inbox.comments || []).filter((c) => c.postId === post.id || c.postSlug === post.slug);
   host.innerHTML = `
     <h3>Reader Comments (${postComments.length})</h3>
     <form id="comment-form" class="stack-form">
       <div style="display:grid;grid-template-columns:1fr 2fr;gap:10px">
         <input id="cm-author" type="text" required placeholder="Your name" />
-        <input id="cm-text" type="text" required placeholder="Ask a question or share feedback..." />
+        <input id="cm-text" type="text" required placeholder="Ask a question about this article..." />
       </div>
-      <button type="submit" class="btn-accent" style="width:auto;align-self:flex-start">Post Comment</button>
+      <button type="submit" id="btn-cm-submit" class="btn-accent" style="width:auto;align-self:flex-start">Post Comment</button>
     </form>
     <div>
       ${postComments.map((c) => `
         <div class="comment-item">
           <div><strong>${escapeHtml(c.author)}</strong> <span class="muted" style="font-size:0.78rem">${new Date(c.createdAt).toLocaleString()}</span></div>
           <p style="margin:6px 0 0">${escapeHtml(c.text)}</p>
-          ${c.aiReply ? `<div class="ai-reply-box"><strong>Editorial Reply:</strong> ${escapeHtml(c.aiReply)}</div>` : `<div class="muted" style="font-size:0.78rem;margin-top:6px">Queued for editorial reply</div>`}
+          ${c.aiReply ? `<div class="ai-reply-box"><strong>Editorial Reply:</strong> ${escapeHtml(c.aiReply)}</div>` : `<div class="muted" style="font-size:0.78rem;margin-top:6px">Received — our editor will reply shortly.</div>`}
         </div>
       `).join('')}
     </div>
@@ -433,16 +542,42 @@ function renderCommentsForPost(post) {
     const author = document.getElementById('cm-author').value.trim();
     const text = document.getElementById('cm-text').value.trim();
     if (!author || !text) return;
-    const reply = await requestRealAiAutoReply(text, `Blog article: "${post.title}"`);
-    inbox.comments.unshift({
-      id: 'cm_' + Date.now(),
-      postId: post.id,
-      postTitle: post.title,
-      author,
-      text,
-      aiReply: reply || '',
-      createdAt: new Date().toISOString(),
-    });
+    const submitBtn = document.getElementById('btn-cm-submit');
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Posting...'; }
+
+    let savedItem = null;
+    if (!isLocalServer) {
+      try {
+        const res = await fetch('/api/public/comment', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ postId: post.id, postSlug: post.slug, postTitle: post.title, author, text }),
+        });
+        if (res.ok) {
+          const j = await res.json();
+          if (j?.item) savedItem = j.item;
+        }
+      } catch { /* fallback below */ }
+    }
+
+    if (!savedItem) {
+      const reply = await requestRealAiAutoReply(text, 'comment', post, author);
+      savedItem = {
+        id: 'cm_' + Date.now(),
+        postId: post.id,
+        postSlug: post.slug,
+        postTitle: post.title,
+        author,
+        text,
+        aiReply: reply || '',
+        createdAt: new Date().toISOString(),
+      };
+    } else if (!savedItem.aiReply) {
+      const localReply = await requestRealAiAutoReply(text, 'comment', post, author);
+      if (localReply) savedItem.aiReply = localReply;
+    }
+
+    inbox.comments = [savedItem, ...(inbox.comments || []).filter((c) => c.id !== savedItem.id)];
     if (isLocalServer) await saveSiteFile('data/inbox.json', inbox);
     else localStorage.setItem('ks_site_inbox_local', JSON.stringify(inbox));
     renderCommentsForPost(post);
@@ -455,7 +590,7 @@ window.setCategory = (cat) => {
   renderHomeFeed();
 };
 
-window.openPost = (slug) => {
+window.openPost = async (slug) => {
   const post = posts.find((p) => p.slug === slug);
   if (!post) return;
   currentPost = post;
@@ -479,6 +614,21 @@ window.openPost = (slug) => {
   renderCommentsForPost(post);
   showView('post');
   recordVisit(`/post/${post.slug}`);
+
+  if (!isLocalServer) {
+    try {
+      const r = await fetch(`/api/public/comments?postId=${encodeURIComponent(post.id)}`);
+      if (r.ok) {
+        const j = await r.json();
+        if (Array.isArray(j.comments)) {
+          const map = new Map();
+          [...j.comments, ...(inbox.comments || [])].forEach((c) => { if (c?.id && !map.has(c.id)) map.set(c.id, c); });
+          inbox.comments = Array.from(map.values()).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+          renderCommentsForPost(post);
+        }
+      }
+    } catch { /* ignore */ }
+  }
 };
 
 function showView(name) {
@@ -495,8 +645,8 @@ function updateCreatorLockUi() {
   lockCard.classList.toggle('hidden', isUnlocked);
   unlockedArea.classList.toggle('hidden', !isUnlocked);
   if (isUnlocked) {
-    renderAnalyticsPage();
     hydrateCreatorPublisherForm();
+    loadCreatorDataAndRender();
   }
 }
 
@@ -525,10 +675,24 @@ document.getElementById('btn-theme-toggle').addEventListener('click', () => {
 
 document.getElementById('newsletter-form').addEventListener('submit', async (ev) => {
   ev.preventDefault();
-  const email = document.getElementById('nl-email').value.trim();
+  const email = document.getElementById('nl-email').value.trim().toLowerCase();
   if (!email) return;
-  inbox.subscribers = [...new Set([email, ...(inbox.subscribers || [])])];
-  if (isLocalServer) await saveSiteFile('data/inbox.json', inbox);
+  const existing = inbox.subscribers || [];
+  if (!existing.some((s) => (typeof s === 'string' ? s : s.email) === email)) {
+    inbox.subscribers = [{ email, subscribedAt: new Date().toISOString() }, ...existing];
+  }
+  if (isLocalServer) {
+    await saveSiteFile('data/inbox.json', inbox);
+  } else {
+    try {
+      await fetch('/api/public/subscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+    } catch { /* ignore */ }
+    localStorage.setItem('ks_site_inbox_local', JSON.stringify(inbox));
+  }
   document.getElementById('nl-email').value = '';
   document.getElementById('nl-status').textContent = 'Subscribed! Thanks for joining.';
 });
@@ -539,23 +703,48 @@ document.getElementById('contact-form').addEventListener('submit', async (ev) =>
   const email = document.getElementById('ct-email').value.trim();
   const message = document.getElementById('ct-message').value.trim();
   if (!name || !email || !message) return;
-  const reply = await requestRealAiAutoReply(message, `Contact message from ${name} (${email})`);
-  inbox.messages.unshift({
-    id: 'msg_' + Date.now(),
-    name,
-    email,
-    message,
-    aiReply: reply || '',
-    createdAt: new Date().toISOString(),
-  });
-  if (isLocalServer) await saveSiteFile('data/inbox.json', inbox);
-  else localStorage.setItem('ks_site_inbox_local', JSON.stringify(inbox));
 
   const replyBox = document.getElementById('ct-reply-box');
   replyBox.classList.remove('hidden');
-  replyBox.innerHTML = reply
-    ? `<strong>Instant Reply:</strong> ${escapeHtml(reply)}`
-    : 'Message received! We have logged your inquiry and will reply shortly.';
+  replyBox.textContent = 'Sending message...';
+
+  let savedItem = null;
+  if (!isLocalServer) {
+    try {
+      const res = await fetch('/api/public/contact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, email, message }),
+      });
+      if (res.ok) {
+        const j = await res.json();
+        if (j?.item) savedItem = j.item;
+      }
+    } catch { /* fallback below */ }
+  }
+
+  if (!savedItem) {
+    const reply = await requestRealAiAutoReply(message, 'contact', null, name);
+    savedItem = {
+      id: 'msg_' + Date.now(),
+      name,
+      email,
+      message,
+      aiReply: reply || '',
+      createdAt: new Date().toISOString(),
+    };
+  } else if (!savedItem.aiReply) {
+    const localReply = await requestRealAiAutoReply(message, 'contact', null, name);
+    if (localReply) savedItem.aiReply = localReply;
+  }
+
+  inbox.messages = [savedItem, ...(inbox.messages || []).filter((m) => m.id !== savedItem.id)];
+  if (isLocalServer) await saveSiteFile('data/inbox.json', inbox);
+  else localStorage.setItem('ks_site_inbox_local', JSON.stringify(inbox));
+
+  replyBox.innerHTML = savedItem.aiReply
+    ? `<strong>Editorial Reply:</strong> ${escapeHtml(savedItem.aiReply)}`
+    : 'Message received! Thank you for reaching out — our editor will reply shortly.';
   document.getElementById('ct-message').value = '';
 });
 
@@ -819,6 +1008,157 @@ document.getElementById('creator-publish-form')?.addEventListener('submit', asyn
     statusEl.textContent = 'Error: ' + (e.message || 'Publish failed');
   } finally {
     btn.disabled = false;
+  }
+});
+
+function renderCreatorInbox(cloudStatus = null) {
+  const statusCard = document.getElementById('creator-cloud-status');
+  if (statusCard) {
+    if (isLocalServer) {
+      statusCard.innerHTML = '<strong>Local Studio Connected</strong> — Analytics, comments, messages &amp; subscribers sync to your local folder.';
+    } else if (cloudStatus) {
+      const kvOk = cloudStatus.hasKv;
+      const aiOk = cloudStatus.hasAiKey;
+      statusCard.innerHTML = `
+        <div><strong>24/7 Cloud Agent &amp; Shared Inbox Status:</strong></div>
+        <div class="muted" style="font-size:0.86rem;margin-top:4px">
+          Shared Database (<code>SITE_KV</code>): <strong>${kvOk ? 'Connected (Permanent across all devices)' : 'Not bound yet (Bind free KV "SITE_KV" in Cloudflare Settings -> Bindings)'}</strong><br/>
+          24/7 Instant Auto-Reply Agent: <strong>${aiOk ? 'Active (Replies automatically from server)' : 'Not set yet (Add secret GROQ_API_KEY or GEMINI_API_KEY in Cloudflare -> Variables & Secrets)'}</strong>
+        </div>`;
+    } else {
+      statusCard.innerHTML = '<strong>Cloud Worker Active</strong> — Checking storage &amp; auto-reply status...';
+    }
+  }
+
+  const comments = inbox.comments || [];
+  const messages = inbox.messages || [];
+  const subs = inbox.subscribers || [];
+
+  const cc = document.getElementById('cr-comments-count');
+  const mc = document.getElementById('cr-messages-count');
+  const sc = document.getElementById('cr-subs-count');
+  if (cc) cc.textContent = comments.length;
+  if (mc) mc.textContent = messages.length;
+  if (sc) sc.textContent = subs.length;
+
+  const cHost = document.getElementById('cr-comments-list');
+  if (cHost) {
+    cHost.innerHTML = comments.length
+      ? comments.map((c) => `
+        <div class="comment-item">
+          <div><strong>${escapeHtml(c.author)}</strong> <span class="muted" style="font-size:0.78rem">on "${escapeHtml(c.postTitle || 'Article')}" • ${new Date(c.createdAt).toLocaleString()}</span></div>
+          <p style="margin:4px 0">${escapeHtml(c.text)}</p>
+          ${c.aiReply ? `<div class="ai-reply-box"><strong>Auto-Reply:</strong> ${escapeHtml(c.aiReply)}</div>` : `<div class="muted" style="font-size:0.78rem">Pending reply</div>`}
+        </div>
+      `).join('')
+      : '<p class="muted">No reader comments yet.</p>';
+  }
+
+  const mHost = document.getElementById('cr-messages-list');
+  if (mHost) {
+    mHost.innerHTML = messages.length
+      ? messages.map((m) => `
+        <div class="comment-item">
+          <div><strong>${escapeHtml(m.name)}</strong> <span class="muted" style="font-size:0.78rem">(${escapeHtml(m.email)}) • ${new Date(m.createdAt).toLocaleString()}</span></div>
+          <p style="margin:4px 0">${escapeHtml(m.message)}</p>
+          ${m.aiReply ? `<div class="ai-reply-box"><strong>Auto-Reply:</strong> ${escapeHtml(m.aiReply)}</div>` : `<div class="muted" style="font-size:0.78rem">Pending reply</div>`}
+        </div>
+      `).join('')
+      : '<p class="muted">No contact messages yet.</p>';
+  }
+
+  const sHost = document.getElementById('cr-subscribers-list');
+  if (sHost) {
+    sHost.innerHTML = subs.length
+      ? subs.map((s) => {
+          const email = typeof s === 'string' ? s : s.email;
+          return `<span class="tag-pill">${escapeHtml(email)}</span>`;
+        }).join('')
+      : '<p class="muted">No subscribers yet.</p>';
+  }
+}
+
+async function loadCreatorDataAndRender() {
+  let cloudStatus = null;
+  if (!isLocalServer) {
+    try {
+      const r = await fetch('/api/creator/data');
+      if (r.ok) {
+        const j = await r.json();
+        cloudStatus = { hasKv: j.hasKv, hasAiKey: j.hasAiKey };
+        if (j.analytics && (j.analytics.totalViews || 0) >= (analytics.totalViews || 0)) {
+          analytics = j.analytics;
+        }
+        if (j.inbox) {
+          const mergeById = (a = [], b = []) => {
+            const m = new Map();
+            [...a, ...b].forEach((x) => { if (x?.id && !m.has(x.id)) m.set(x.id, x); });
+            return Array.from(m.values()).sort((x, y) => new Date(y.createdAt) - new Date(x.createdAt));
+          };
+          inbox.comments = mergeById(j.inbox.comments, inbox.comments);
+          inbox.messages = mergeById(j.inbox.messages, inbox.messages);
+          const subEmails = new Map();
+          [...(j.inbox.subscribers || []), ...(inbox.subscribers || [])].forEach((s) => {
+            const em = typeof s === 'string' ? s : s?.email;
+            if (em && !subEmails.has(em)) subEmails.set(em, typeof s === 'string' ? { email: em } : s);
+          });
+          inbox.subscribers = Array.from(subEmails.values());
+        }
+      }
+    } catch { /* fallback to current state */ }
+  }
+  renderAnalyticsPage();
+  renderCreatorInbox(cloudStatus);
+}
+
+document.getElementById('btn-cr-refresh-inbox')?.addEventListener('click', loadCreatorDataAndRender);
+
+document.getElementById('btn-cr-autoreply-all')?.addEventListener('click', async () => {
+  const statusEl = document.getElementById('cr-inbox-status');
+  const btn = document.getElementById('btn-cr-autoreply-all');
+  if (btn) btn.disabled = true;
+  if (statusEl) statusEl.textContent = 'Human Editorial Agent generating strict article-based replies...';
+  let replied = 0;
+  try {
+    for (const c of (inbox.comments || [])) {
+      if (c.aiReply) continue;
+      const post = posts.find((p) => p.id === c.postId || p.slug === c.postSlug || p.title === c.postTitle);
+      const reply = await requestRealAiAutoReply(c.text, 'comment', post, c.author);
+      if (reply) {
+        c.aiReply = reply;
+        replied++;
+        if (!isLocalServer) {
+          await fetch('/api/creator/inbox-update', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ kind: 'comment', id: c.id, aiReply: reply }),
+          }).catch(() => {});
+        }
+      }
+    }
+    for (const m of (inbox.messages || [])) {
+      if (m.aiReply) continue;
+      const reply = await requestRealAiAutoReply(m.message, 'contact', null, m.name);
+      if (reply) {
+        m.aiReply = reply;
+        replied++;
+        if (!isLocalServer) {
+          await fetch('/api/creator/inbox-update', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ kind: 'message', id: m.id, aiReply: reply }),
+          }).catch(() => {});
+        }
+      }
+    }
+    if (isLocalServer) await saveSiteFile('data/inbox.json', inbox);
+    else localStorage.setItem('ks_site_inbox_local', JSON.stringify(inbox));
+    renderCreatorInbox();
+    if (statusEl) statusEl.textContent = replied ? `Replied to ${replied} pending item(s)!` : 'No pending replies (or add your AI Key in Quick Publisher below first).';
+  } catch (e) {
+    if (statusEl) statusEl.textContent = 'Error: ' + (e.message || 'Auto-reply failed');
+  } finally {
+    if (btn) btn.disabled = false;
   }
 });
 
