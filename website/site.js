@@ -1,0 +1,575 @@
+let siteConfig = {};
+let posts = [];
+let analytics = { totalViews: 0, uniqueVisitors: 0, countries: {}, cities: {}, sources: {}, pageViews: {}, recentVisits: [] };
+let inbox = { comments: [], messages: [], subscribers: [] };
+let activeCategory = 'ALL';
+let searchQuery = '';
+let currentPost = null;
+
+const isLocalServer = window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost';
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function safeHex(col, fallback = '#10e58c') {
+  const clean = String(col || '').trim();
+  return /^#[0-9a-fA-F]{3,8}$/.test(clean) ? clean : fallback;
+}
+
+function renderMarkdownSafe(md) {
+  const lines = escapeHtml(md || '').split('\n');
+  let html = '';
+  let inList = false;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (line.startsWith('### ')) {
+      if (inList) { html += '</ul>'; inList = false; }
+      html += `<h3>${line.slice(4)}</h3>`;
+    } else if (line.startsWith('## ')) {
+      if (inList) { html += '</ul>'; inList = false; }
+      html += `<h2>${line.slice(3)}</h2>`;
+    } else if (line.startsWith('- ') || line.startsWith('* ')) {
+      if (!inList) { html += '<ul>'; inList = true; }
+      html += `<li>${formatInline(line.slice(2))}</li>`;
+    } else if (!line) {
+      if (inList) { html += '</ul>'; inList = false; }
+    } else {
+      if (inList) { html += '</ul>'; inList = false; }
+      html += `<p>${formatInline(line)}</p>`;
+    }
+  }
+  if (inList) html += '</ul>';
+  return html;
+}
+
+function formatInline(s) {
+  return s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+}
+
+async function fetchJsonSafe(path, fallback) {
+  try {
+    const res = await fetch(path + '?t=' + Date.now());
+    if (!res.ok) return fallback;
+    return await res.json();
+  } catch {
+    return fallback;
+  }
+}
+
+async function saveSiteFile(file, content) {
+  if (!isLocalServer) return false;
+  try {
+    const res = await fetch('/api/site/files', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ file, content }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+function applySiteConfig() {
+  const name = siteConfig.siteName || 'KhanScale Pulse';
+  const accent = safeHex(siteConfig.accentColor, '#10e58c');
+  document.documentElement.style.setProperty('--accent', accent);
+  document.getElementById('site-title').textContent = name;
+  document.getElementById('site-tagline').textContent = siteConfig.tagline || '';
+  document.getElementById('brand-mark').textContent = name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || 'KP';
+  document.getElementById('dyn-contact-email').textContent = siteConfig.contactEmail || 'hello@khanscale.studio';
+  document.querySelectorAll('.dyn-site-name').forEach((el) => { el.textContent = name; });
+  document.title = `${name} — ${siteConfig.tagline || 'Guides & Insights'}`;
+  document.getElementById('footer-year').textContent = new Date().getFullYear();
+
+  const savedTheme = localStorage.getItem('site_theme_pref') || siteConfig.themeMode || 'dark';
+  document.body.classList.toggle('light-mode', savedTheme === 'light');
+
+  const bar = document.getElementById('breaking-bar');
+  if (siteConfig.features?.showBreakingBar !== false && siteConfig.announcementBar) {
+    document.getElementById('announcement-text').textContent = siteConfig.announcementBar;
+    bar.classList.remove('hidden');
+  } else {
+    bar.classList.add('hidden');
+  }
+
+  const nlCard = document.getElementById('newsletter-card');
+  if (nlCard) nlCard.classList.toggle('hidden', siteConfig.features?.showNewsletter === false);
+
+  // Inject Google Search Console meta tag if provided
+  if (siteConfig.gscVerification && !document.querySelector('meta[name="google-site-verification"]')) {
+    const m = document.createElement('meta');
+    m.name = 'google-site-verification';
+    m.content = siteConfig.gscVerification;
+    document.head.appendChild(m);
+  }
+
+  // Inject Google Analytics 4 if configured
+  if (siteConfig.ga4MeasurementId && !window.__gaLoaded) {
+    window.__gaLoaded = true;
+    const s = document.createElement('script');
+    s.async = true;
+    s.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(siteConfig.ga4MeasurementId)}`;
+    document.head.appendChild(s);
+    window.dataLayer = window.dataLayer || [];
+    window.gtag = function gtag() { window.dataLayer.push(arguments); };
+    window.gtag('js', new Date());
+    window.gtag('config', siteConfig.ga4MeasurementId);
+  }
+
+  // Inject Google AdSense script only when ca-pub ID is configured
+  const pubId = (siteConfig.adsensePublisherId || '').trim();
+  const slots = ['ad-slot-top', 'ad-slot-sidebar', 'ad-slot-article'];
+  if (pubId.startsWith('ca-pub-') && siteConfig.features?.showAdsSlots !== false) {
+    if (!window.__adsLoaded) {
+      window.__adsLoaded = true;
+      const adScript = document.createElement('script');
+      adScript.async = true;
+      adScript.crossOrigin = 'anonymous';
+      adScript.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(pubId)}`;
+      document.head.appendChild(adScript);
+    }
+    slots.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.classList.remove('hidden');
+        el.innerHTML = `<ins class="adsbygoogle" style="display:block" data-ad-client="${escapeHtml(pubId)}" data-ad-format="auto" data-full-width-responsive="true"></ins>`;
+      }
+    });
+  } else {
+    slots.forEach((id) => { const el = document.getElementById(id); if (el) el.classList.add('hidden'); });
+  }
+}
+
+async function detectVisitorGeo() {
+  try {
+    let data = null;
+    if (isLocalServer) {
+      const proxyRes = await fetch('/api/proxy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: 'https://ipwho.is/', method: 'GET' }),
+      });
+      if (proxyRes.ok) data = await proxyRes.json();
+    } else {
+      const r = await fetch('https://ipwho.is/');
+      if (r.ok) data = await r.json();
+    }
+    if (data && data.success !== false && data.country) {
+      return { country: data.country, city: data.city || data.region || 'Unknown' };
+    }
+  } catch { /* fallback below */ }
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Local/Browser';
+  return { country: tz.split('/')[0] || 'Direct Region', city: tz.split('/').slice(1).join('/') || 'Local' };
+}
+
+function detectSource() {
+  const ref = (document.referrer || '').toLowerCase();
+  if (!ref) return 'Direct';
+  if (ref.includes('google.')) return 'Google Search';
+  if (ref.includes('bing.') || ref.includes('duckduckgo.')) return 'Search Engine';
+  if (ref.includes('facebook.') || ref.includes('t.co') || ref.includes('linkedin.') || ref.includes('reddit.')) return 'Social Media';
+  if (ref.includes('127.0.0.1') || ref.includes('localhost')) return 'Local Studio';
+  return 'Referral';
+}
+
+async function recordVisit(pageLabel) {
+  const geo = await detectVisitorGeo();
+  const source = detectSource();
+  const isNewSession = !sessionStorage.getItem('ks_visited_session');
+  if (isNewSession) sessionStorage.setItem('ks_visited_session', '1');
+
+  analytics.totalViews = (analytics.totalViews || 0) + 1;
+  if (isNewSession) analytics.uniqueVisitors = (analytics.uniqueVisitors || 0) + 1;
+  analytics.countries[geo.country] = (analytics.countries[geo.country] || 0) + 1;
+  analytics.cities[geo.city] = (analytics.cities[geo.city] || 0) + 1;
+  analytics.sources[source] = (analytics.sources[source] || 0) + 1;
+  analytics.pageViews[pageLabel] = (analytics.pageViews[pageLabel] || 0) + 1;
+  analytics.recentVisits = [
+    { page: pageLabel, country: geo.country, city: geo.city, source, ts: new Date().toISOString() },
+    ...(analytics.recentVisits || []),
+  ].slice(0, 35);
+
+  if (isLocalServer) {
+    await saveSiteFile('data/analytics.json', analytics);
+  } else if (siteConfig.aiWorkerUrl) {
+    fetch(siteConfig.aiWorkerUrl.replace(/\/+$/, '') + '/visit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ page: pageLabel, country: geo.country, city: geo.city, source }),
+    }).catch(() => {});
+  } else {
+    localStorage.setItem('ks_site_analytics_local', JSON.stringify(analytics));
+  }
+  renderSidebarStats();
+  if (document.getElementById('view-analytics').classList.contains('active')) renderAnalyticsPage();
+}
+
+// =========================================================================
+// AI AUTO-REPLY HELPER (LOCAL VIA GIGFORGE KEYS OR CLOUD WORKER)
+// =========================================================================
+async function requestRealAiAutoReply(userPrompt, contextText) {
+  if (siteConfig.aiWorkerUrl) {
+    try {
+      const r = await fetch(siteConfig.aiWorkerUrl.replace(/\/+$/, '') + '/reply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: userPrompt, context: contextText }),
+      });
+      if (r.ok) {
+        const j = await r.json();
+        if (j?.reply) return j.reply;
+      }
+    } catch { /* fall through */ }
+  }
+
+  if (isLocalServer) {
+    try {
+      const rawProviders = localStorage.getItem('gigforge_ai_providers_v2');
+      const list = rawProviders ? JSON.parse(rawProviders) : [];
+      const ready = list.filter((p) => p.enabled !== false && (p.apiKey || '').trim());
+      for (const p of ready) {
+        for (const model of (p.models || []).slice(0, 2)) {
+          try {
+            const sys = `You are the friendly human editor of "${siteConfig.siteName || 'KhanScale Pulse'}". Reply concisely (2-3 sentences), warmly, and match the visitor's language (English, Urdu, or Roman Urdu).`;
+            const reqPayload = p.kind === 'gemini'
+              ? {
+                  url: `${p.endpoint}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(p.apiKey)}`,
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: {
+                    systemInstruction: { parts: [{ text: sys }] },
+                    contents: [{ role: 'user', parts: [{ text: `Context: ${contextText}\nVisitor: ${userPrompt}` }] }],
+                  },
+                }
+              : {
+                  url: p.endpoint,
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${p.apiKey}` },
+                  body: {
+                    model,
+                    messages: [
+                      { role: 'system', content: sys },
+                      { role: 'user', content: `Context: ${contextText}\nVisitor: ${userPrompt}` },
+                    ],
+                    max_tokens: 220,
+                  },
+                };
+            const resp = await fetch('/api/proxy', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(reqPayload),
+            });
+            if (!resp.ok) continue;
+            const data = await resp.json();
+            const reply = p.kind === 'gemini'
+              ? data?.candidates?.[0]?.content?.parts?.[0]?.text
+              : data?.choices?.[0]?.message?.content;
+            if (reply && reply.trim()) return reply.trim();
+          } catch { /* try next model */ }
+        }
+      }
+    } catch { /* ignore */ }
+  }
+  return '';
+}
+
+// =========================================================================
+// RENDERING
+// =========================================================================
+function renderCategoriesAndExtras() {
+  const cats = ['ALL', ...(siteConfig.categories || ['AI & Automation', 'Online Business', 'Tech Guides'])];
+  document.getElementById('category-bar').innerHTML = cats.map((c) => `
+    <button class="cat-pill ${c === activeCategory ? 'active' : ''}" onclick="setCategory('${escapeHtml(c)}')">${c === 'ALL' ? 'All Guides' : escapeHtml(c)}</button>
+  `).join('');
+
+  const extras = Array.isArray(siteConfig.extraSections) ? siteConfig.extraSections : [];
+  document.getElementById('extra-sections').innerHTML = extras.map((sec) => `
+    <div class="extra-banner">
+      <h3>${escapeHtml(sec.title || 'Featured Update')}</h3>
+      <p class="muted" style="margin:4px 0 0">${escapeHtml(sec.body || '')}</p>
+    </div>
+  `).join('');
+}
+
+function renderHomeFeed() {
+  const q = searchQuery.toLowerCase();
+  const filtered = posts.filter((p) => {
+    const matchCat = activeCategory === 'ALL' || (p.category || '').toLowerCase() === activeCategory.toLowerCase();
+    const matchQ = !q || (p.title + ' ' + p.summary + ' ' + (p.keywords || []).join(' ')).toLowerCase().includes(q);
+    return matchCat && matchQ;
+  });
+
+  const featHost = document.getElementById('featured-post');
+  const gridHost = document.getElementById('posts-grid');
+  if (!filtered.length) {
+    featHost.innerHTML = '';
+    gridHost.innerHTML = '<div class="side-card">No matching articles found yet. Publish a new SEO guide from GigForge!</div>';
+    return;
+  }
+
+  const [first, ...rest] = filtered;
+  featHost.innerHTML = `
+    <div class="featured-card" onclick="openPost('${escapeHtml(first.slug)}')">
+      <div class="featured-banner" style="background:linear-gradient(135deg, ${safeHex(first.coverColor, '#10e58c')}33, rgba(15,23,20,0.92))">
+        <span class="tag-pill">${escapeHtml(first.category || 'Featured')}</span>
+        <h2 style="font-size:1.65rem;margin-bottom:6px">${escapeHtml(first.title)}</h2>
+        <p class="muted" style="margin:0">${first.readMinutes || 5} min read • ${new Date(first.publishedAt || Date.now()).toLocaleDateString()}</p>
+      </div>
+      <div class="featured-body">
+        <p style="margin:0">${escapeHtml(first.summary || first.metaDescription || '')}</p>
+      </div>
+    </div>
+  `;
+
+  gridHost.innerHTML = rest.map((p) => `
+    <article class="post-card" onclick="openPost('${escapeHtml(p.slug)}')">
+      <div>
+        <span class="tag-pill">${escapeHtml(p.category || 'Guide')}</span>
+        <h3>${escapeHtml(p.title)}</h3>
+        <p class="muted">${escapeHtml(p.summary || p.metaDescription || '')}</p>
+      </div>
+      <div class="muted" style="font-size:0.8rem;margin-top:10px">${p.readMinutes || 5} min read &rarr;</div>
+    </article>
+  `).join('');
+}
+
+function renderSidebarStats() {
+  const el = document.getElementById('sidebar-stats');
+  if (!el) return;
+  const topCountry = Object.entries(analytics.countries || {}).sort((a, b) => b[1] - a[1])[0]?.[0] || '--';
+  el.innerHTML = `
+    <div class="stat-tile"><strong>${analytics.totalViews || 0}</strong><span class="muted">Views</span></div>
+    <div class="stat-tile"><strong>${escapeHtml(topCountry)}</strong><span class="muted">Top Location</span></div>
+  `;
+}
+
+function renderAnalyticsPage() {
+  const topCountry = Object.entries(analytics.countries || {}).sort((a, b) => b[1] - a[1])[0]?.[0] || '--';
+  document.getElementById('analytics-kpis').innerHTML = `
+    <div class="stat-tile"><strong>${analytics.totalViews || 0}</strong><span class="muted">Total Page Views</span></div>
+    <div class="stat-tile"><strong>${analytics.uniqueVisitors || 0}</strong><span class="muted">Unique Visitors</span></div>
+    <div class="stat-tile"><strong>${escapeHtml(topCountry)}</strong><span class="muted">Top Country</span></div>
+    <div class="stat-tile"><strong>${posts.length}</strong><span class="muted">Published Articles</span></div>
+  `;
+
+  const renderBars = (entries, emptyMsg) => {
+    if (!entries.length) return `<p class="muted">${emptyMsg}</p>`;
+    const max = entries[0][1] || 1;
+    return entries.slice(0, 8).map(([label, val]) => `
+      <div class="bar-row">
+        <div class="bar-head"><span>${escapeHtml(label)}</span><strong>${val}</strong></div>
+        <div class="bar-track"><div class="bar-fill" style="width:${Math.round((val / max) * 100)}%"></div></div>
+      </div>
+    `).join('');
+  };
+
+  document.getElementById('countries-list').innerHTML = renderBars(
+    Object.entries(analytics.countries || {}).sort((a, b) => b[1] - a[1]),
+    'Visits will populate as readers browse pages.'
+  );
+
+  const combined = [
+    ...Object.entries(analytics.cities || {}).map(([k, v]) => [`City: ${k}`, v]),
+    ...Object.entries(analytics.sources || {}).map(([k, v]) => [`Source: ${k}`, v]),
+  ].sort((a, b) => b[1] - a[1]);
+  document.getElementById('cities-sources-list').innerHTML = renderBars(combined, 'City & source metrics appear after first visit.');
+
+  const visits = analytics.recentVisits || [];
+  document.getElementById('recent-visits-list').innerHTML = visits.length
+    ? visits.slice(0, 15).map((v) => `
+      <div class="visit-row">
+        <span><strong>${escapeHtml(v.country)}</strong> (${escapeHtml(v.city)})</span>
+        <span class="muted">${escapeHtml(v.page)} • ${escapeHtml(v.source)}</span>
+        <span class="muted">${new Date(v.ts).toLocaleTimeString()}</span>
+      </div>
+    `).join('')
+    : '<p class="muted">No recorded visits yet.</p>';
+}
+
+function renderCommentsForPost(post) {
+  const host = document.getElementById('comments-section');
+  if (siteConfig.features?.showComments === false) {
+    host.classList.add('hidden');
+    return;
+  }
+  host.classList.remove('hidden');
+  const postComments = (inbox.comments || []).filter((c) => c.postId === post.id);
+  host.innerHTML = `
+    <h3>Reader Comments (${postComments.length})</h3>
+    <form id="comment-form" class="stack-form">
+      <div style="display:grid;grid-template-columns:1fr 2fr;gap:10px">
+        <input id="cm-author" type="text" required placeholder="Your name" />
+        <input id="cm-text" type="text" required placeholder="Ask a question or share feedback..." />
+      </div>
+      <button type="submit" class="btn-accent" style="width:auto;align-self:flex-start">Post Comment</button>
+    </form>
+    <div>
+      ${postComments.map((c) => `
+        <div class="comment-item">
+          <div><strong>${escapeHtml(c.author)}</strong> <span class="muted" style="font-size:0.78rem">${new Date(c.createdAt).toLocaleString()}</span></div>
+          <p style="margin:6px 0 0">${escapeHtml(c.text)}</p>
+          ${c.aiReply ? `<div class="ai-reply-box"><strong>Editorial Reply:</strong> ${escapeHtml(c.aiReply)}</div>` : `<div class="muted" style="font-size:0.78rem;margin-top:6px">Queued for editorial reply</div>`}
+        </div>
+      `).join('')}
+    </div>
+  `;
+
+  document.getElementById('comment-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const author = document.getElementById('cm-author').value.trim();
+    const text = document.getElementById('cm-text').value.trim();
+    if (!author || !text) return;
+    const reply = await requestRealAiAutoReply(text, `Blog article: "${post.title}"`);
+    inbox.comments.unshift({
+      id: 'cm_' + Date.now(),
+      postId: post.id,
+      postTitle: post.title,
+      author,
+      text,
+      aiReply: reply || '',
+      createdAt: new Date().toISOString(),
+    });
+    if (isLocalServer) await saveSiteFile('data/inbox.json', inbox);
+    else localStorage.setItem('ks_site_inbox_local', JSON.stringify(inbox));
+    renderCommentsForPost(post);
+  });
+}
+
+window.setCategory = (cat) => {
+  activeCategory = cat;
+  renderCategoriesAndExtras();
+  renderHomeFeed();
+};
+
+window.openPost = (slug) => {
+  const post = posts.find((p) => p.slug === slug);
+  if (!post) return;
+  currentPost = post;
+  window.history.replaceState({}, '', `?post=${encodeURIComponent(slug)}`);
+  document.title = `${post.title} — ${siteConfig.siteName || 'KhanScale Pulse'}`;
+  const metaDesc = document.querySelector('meta[name="description"]');
+  if (metaDesc) metaDesc.setAttribute('content', post.metaDescription || post.summary || '');
+
+  const reader = document.getElementById('post-reader');
+  reader.innerHTML = `
+    <span class="tag-pill">${escapeHtml(post.category || 'Guide')}</span>
+    <h1 style="font-size:2rem;margin-bottom:8px">${escapeHtml(post.title)}</h1>
+    <p class="muted">By ${escapeHtml(post.author || 'Editorial Team')} • ${new Date(post.publishedAt || Date.now()).toLocaleDateString()} • ${post.readMinutes || 5} min read</p>
+    <div class="featured-banner" style="border-radius:14px;margin:16px 0;background:linear-gradient(135deg, ${safeHex(post.coverColor, '#10e58c')}2a, rgba(15,23,20,0.92))">
+      <p style="margin:0;font-weight:600">${escapeHtml(post.summary || post.metaDescription || '')}</p>
+    </div>
+    <div class="article-content">${renderMarkdownSafe(post.bodyMarkdown)}</div>
+    ${post.keywords?.length ? `<div style="margin-top:20px;display:flex;flex-wrap:wrap;gap:6px">${post.keywords.map((k) => `<span class="tag-pill">#${escapeHtml(k)}</span>`).join('')}</div>` : ''}
+  `;
+
+  renderCommentsForPost(post);
+  showView('post');
+  recordVisit(`/post/${post.slug}`);
+};
+
+function showView(name) {
+  document.querySelectorAll('.page-view').forEach((v) => v.classList.toggle('active', v.id === `view-${name}`));
+  document.querySelectorAll('.nav-link').forEach((b) => b.classList.toggle('active', b.dataset.route === name));
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+window.navigateTo = (route) => {
+  if (route === 'home') {
+    window.history.replaceState({}, '', window.location.pathname);
+    document.title = `${siteConfig.siteName || 'KhanScale Pulse'} — ${siteConfig.tagline || ''}`;
+  }
+  showView(route);
+  if (route === 'analytics') renderAnalyticsPage();
+  else if (route !== 'post') recordVisit(`/${route}`);
+};
+
+// Event bindings
+document.querySelectorAll('.nav-link').forEach((btn) => btn.addEventListener('click', () => window.navigateTo(btn.dataset.route)));
+document.getElementById('nav-brand-link').addEventListener('click', (e) => { e.preventDefault(); window.navigateTo('home'); });
+document.getElementById('site-search').addEventListener('input', (e) => {
+  searchQuery = e.target.value;
+  if (!document.getElementById('view-home').classList.contains('active')) window.navigateTo('home');
+  renderHomeFeed();
+});
+document.getElementById('btn-theme-toggle').addEventListener('click', () => {
+  const isLight = document.body.classList.toggle('light-mode');
+  localStorage.setItem('site_theme_pref', isLight ? 'light' : 'dark');
+});
+
+document.getElementById('newsletter-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const email = document.getElementById('nl-email').value.trim();
+  if (!email) return;
+  inbox.subscribers = [...new Set([email, ...(inbox.subscribers || [])])];
+  if (isLocalServer) await saveSiteFile('data/inbox.json', inbox);
+  document.getElementById('nl-email').value = '';
+  document.getElementById('nl-status').textContent = 'Subscribed! Thanks for joining.';
+});
+
+document.getElementById('contact-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const name = document.getElementById('ct-name').value.trim();
+  const email = document.getElementById('ct-email').value.trim();
+  const message = document.getElementById('ct-message').value.trim();
+  if (!name || !email || !message) return;
+  const reply = await requestRealAiAutoReply(message, `Contact message from ${name} (${email})`);
+  inbox.messages.unshift({
+    id: 'msg_' + Date.now(),
+    name,
+    email,
+    message,
+    aiReply: reply || '',
+    createdAt: new Date().toISOString(),
+  });
+  if (isLocalServer) await saveSiteFile('data/inbox.json', inbox);
+  else localStorage.setItem('ks_site_inbox_local', JSON.stringify(inbox));
+
+  const replyBox = document.getElementById('ct-reply-box');
+  replyBox.classList.remove('hidden');
+  replyBox.innerHTML = reply
+    ? `<strong>Instant Reply:</strong> ${escapeHtml(reply)}`
+    : 'Message received! We have logged your inquiry and will reply shortly.';
+  document.getElementById('ct-message').value = '';
+});
+
+async function initSite() {
+  siteConfig = await fetchJsonSafe('./data/site-config.json', {});
+  posts = await fetchJsonSafe('./data/posts.json', []);
+  analytics = await fetchJsonSafe('./data/analytics.json', analytics);
+  inbox = await fetchJsonSafe('./data/inbox.json', inbox);
+
+  if (!isLocalServer) {
+    try {
+      const localA = localStorage.getItem('ks_site_analytics_local');
+      if (localA) analytics = JSON.parse(localA);
+      const localI = localStorage.getItem('ks_site_inbox_local');
+      if (localI) inbox = JSON.parse(localI);
+      if (siteConfig.aiWorkerUrl) {
+        const remoteA = await fetchJsonSafe(siteConfig.aiWorkerUrl.replace(/\/+$/, '') + '/analytics', null);
+        if (remoteA) analytics = remoteA;
+      }
+    } catch { /* ignore */ }
+  }
+
+  applySiteConfig();
+  renderCategoriesAndExtras();
+  renderHomeFeed();
+  renderSidebarStats();
+
+  const params = new URLSearchParams(window.location.search);
+  const slug = params.get('post');
+  if (slug && posts.some((p) => p.slug === slug)) {
+    window.openPost(slug);
+  } else {
+    recordVisit('/home');
+  }
+}
+
+initSite();

@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GigForge — Fiverr &amp; Upwork AI Growth Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar no-print">
+      <div class="brand">
+        <div class="brand-badge">GF</div>
+        <div>
+          <div class="brand-title">GigForge</div>
+          <div id="active-engine-label" class="brand-sub">Fiverr &amp; Upwork AI Studio</div>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" role="tablist">
+        <button class="nav-tab active" data-tab="market">Trend Hunter</button>
+        <button class="nav-tab" data-tab="upwork">Profile Setup</button>
+        <button class="nav-tab" data-tab="gigs">Gigs</button>
+        <button class="nav-tab" data-tab="studio">Logos &amp; Covers</button>
+        <button class="nav-tab" data-tab="products">Products</button>
+        <button class="nav-tab" data-tab="chats">Client AI</button>
+        <button class="nav-tab" data-tab="website">Website &amp; SEO</button>
+      </nav>
+
+      <div class="topbar-actions">
+        <div class="platform-switch" title="Active Marketplace">
+          <button id="plat-fiverr" class="plat-btn active" data-platform="FIVERR">Fiverr</button>
+          <button id="plat-upwork" class="plat-btn" data-platform="UPWORK">Upwork</button>
+        </div>
+        <a href="/site/" target="_blank" rel="noopener" class="btn btn-outline btn-sm" title="Open live blog website">&#127760; Live Site</a>
+        <button id="btn-enable-notif" class="btn btn-ghost btn-sm" title="Enable 24h Peak Publish Alerts">&#128276; Alerts</button>
+        <button id="btn-export-json" class="btn btn-ghost btn-sm" title="Backup data">Backup</button>
+        <button id="btn-open-key" class="btn btn-outline btn-sm">
+          <span id="key-dot" class="status-dot off"></span>
+          <span id="key-btn-label">AI Engines (0/7)</span>
+        </button>
+      </div>
+    </header>
+
+    <div id="status-banner" class="status-banner hidden no-print"></div>
+
+    <main class="main-content">
+      <!-- MARKET & TREND HUNTER TAB -->
+      <section id="tab-market" class="tab-panel active">
+        <div class="card hero-card">
+          <div class="hero-header">
+            <div>
+              <h1 id="hero-heading">Fiverr Auto-Trend &amp; Launch Command</h1>
+              <p id="hero-sub" class="muted">No topic needed! AI hunts what is selling fast on Fiverr today, builds your Gig + Logo + Gig Cover + Digital Product, and notifies you at the best 24h publish time.</p>
+            </div>
+          </div>
+          <div class="form-grid">
+            <div class="field-row">
+              <label>Optional Niche / Skill (Leave EMPTY for Automatic Trend Discovery!)</label>
+              <div class="input-with-mic">
+                <input id="market-niche" type="text" placeholder="Leave blank for Auto-Hunt OR type a skill (e.g. Minimalist Logo & Brand Kit)" />
+                <button class="btn-mic" data-target="market-niche" title="Voice input">&#127908;</button>
+              </div>
+              <div class="chip-row" id="niche-presets">
+                <button class="chip" data-niche="">Auto-Pick Hottest Niche</button>
+                <button class="chip" data-niche="Modern Minimalist Business Logo & Brand Kit">Logo &amp; Brand Kit</button>
+                <button class="chip" data-niche="AI Customer Support Chatbot for Shopify">Shopify AI Bot</button>
+                <button class="chip" data-niche="n8n & Make Business Lead Automation">n8n Automation</button>
+                <button class="chip" data-niche="High-Converting Shopify Product Copy & CRO Audit">Shopify CRO &amp; Copy</button>
+              </div>
+            </div>
+            <div class="field-row">
+              <label>Target Angle / Goal (Optional)</label>
+              <input id="market-goal" type="text" placeholder="e.g. Fast delivery, high buyer demand, low competition" />
+            </div>
+            <div class="btn-row">
+              <button id="btn-auto-hunt" class="btn btn-primary">&#9889; Auto-Hunt 3 Hot Niches (No Input Needed)</button>
+              <button id="btn-autopilot" class="btn btn-outline">1-Click Full Launch (Gig + Cover + Logo + Product)</button>
+              <button id="btn-analyze-only" class="btn btn-ghost">Analyze Single Niche</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="analytics-strip" class="analytics-strip"></div>
+
+        <!-- 24-HOUR PUBLISH SCHEDULER & ALERTS -->
+        <div class="card scheduler-card">
+          <div class="card-head">
+            <div>
+              <h3>&#9200; 24-Hour Smart Publish Alerts</h3>
+              <p class="muted">AI calculates peak buyer hours in your local timezone so you publish gigs right when buyers are online.</p>
+            </div>
+            <div class="btn-row">
+              <button id="btn-test-notif" class="btn btn-outline btn-sm">Test Alert (3s)</button>
+            </div>
+          </div>
+          <div id="schedule-list" class="stack-sm" style="margin-top:12px"></div>
+        </div>
+
+        <div id="trends-section" class="hidden" style="margin-bottom:18px">
+          <div class="section-title">
+            <h2>&#128293; Top Trending Opportunities Found</h2>
+            <p class="muted">Click <strong>Auto-Build All</strong> on any trend to create its Fiverr Gig, 1280x769 Cover Image, Sample Logo, Product PDF &amp; 24h Publish Alert.</p>
+          </div>
+          <div id="trends-grid" class="trends-grid"></div>
+        </div>
+
+        <div class="section-title">
+          <h2>Market &amp; Timing Reports</h2>
+          <p class="muted">Detailed buyer demand, pricing &amp; peak publishing windows.</p>
+        </div>
+        <div id="analyses-list" class="stack"></div>
+      </section>
+
+      <!-- PROFILE SETUP & PROPOSALS TAB -->
+      <section id="tab-upwork" class="tab-panel">
+        <div class="subtab-bar">
+          <button class="subtab active" data-subtab="profile">Account &amp; Profile Updater</button>
+          <button class="subtab" data-subtab="proposals">Buyer Request / Job Sniper</button>
+        </div>
+
+        <div id="subtab-profile" class="subpanel active">
+          <div id="profile-notice" class="notice">
+            Updating an existing Fiverr account safely: GigForge crafts your Fiverr Tagline, SEO Bio, 15 Skills, and step-by-step update guide so you keep your account safe &amp; boost search rank.
+          </div>
+          <div class="card">
+            <div class="form-grid">
+              <div class="two-col">
+                <div class="field-row">
+                  <label>Display Name / Brand</label>
+                  <input id="prof-name" type="text" placeholder="KhanScale Studio" />
+                </div>
+                <div class="field-row">
+                  <label>Profile URL (Fiverr or Upwork)</label>
+                  <input id="prof-url" type="text" placeholder="https://www.fiverr.com/your_username" />
+                </div>
+              </div>
+              <div class="field-row">
+                <label>Main Focus / Niche (Leave empty to use latest Trend)</label>
+                <div class="input-with-mic">
+                  <input id="prof-niche" type="text" placeholder="e.g. Brand Logo Design, AI Chatbots & Shopify Growth" />
+                  <button class="btn-mic" data-target="prof-niche" title="Voice input">&#127908;</button>
+                </div>
+              </div>
+              <div class="field-row">
+                <label>Account Info (e.g. Old Fiverr account from 2022, want to update for new niche)</label>
+                <textarea id="prof-bio" rows="2" placeholder="Describe your old account or current experience..."></textarea>
+              </div>
+              <div class="btn-row">
+                <button id="btn-optimize-profile" class="btn btn-primary">Generate Profile Update Blueprint</button>
+                <a id="btn-open-platform-profile" class="btn btn-outline" href="https://www.fiverr.com/users/seller_dashboard" target="_blank" rel="noopener">Open Fiverr Profile</a>
+              </div>
+            </div>
+          </div>
+          <div id="profile-result" class="stack"></div>
+        </div>
+
+        <div id="subtab-proposals" class="subpanel">
+          <div class="card">
+            <div class="form-grid">
+              <div class="two-col">
+                <div class="field-row">
+                  <label>Client Brief / Job Title</label>
+                  <input id="prop-title" type="text" placeholder="Need minimalist logo & brand guide" />
+                </div>
+                <div class="field-row">
+                  <label>Client Budget (Optional)</label>
+                  <input id="prop-budget" type="text" placeholder="$150 Fixed" />
+                </div>
+              </div>
+              <div class="field-row">
+                <label>Paste Client Request / Job Description</label>
+                <textarea id="prop-desc" rows="4" placeholder="Paste client message or job post here..."></textarea>
+              </div>
+              <div class="btn-row">
+                <button id="btn-analyze-proposal" class="btn btn-primary">Score Deal &amp; Write Human Offer</button>
+                <a id="btn-browse-jobs" class="btn btn-outline" href="https://www.fiverr.com/seller_onboarding" target="_blank" rel="noopener">Open Fiverr Dashboard</a>
+              </div>
+            </div>
+          </div>
+          <div id="proposals-list" class="stack"></div>
+        </div>
+      </section>
+
+      <!-- GIGS TAB -->
+      <section id="tab-gigs" class="tab-panel">
+        <div class="card">
+          <div class="inline-form">
+            <input id="custom-gig-topic" type="text" placeholder="Create gig topic OR leave blank to auto-pick trending gig..." />
+            <button id="btn-forge-gig" class="btn btn-primary">Forge Gig + 1280x769 Cover</button>
+          </div>
+        </div>
+        <div id="gigs-list" class="stack"></div>
+      </section>
+
+      <!-- LOGOS & FIVERR GIG COVERS STUDIO TAB -->
+      <section id="tab-studio" class="tab-panel">
+        <div class="card">
+          <div class="hero-header">
+            <div>
+              <h2>High-Quality Logo &amp; Gig Cover Studio</h2>
+              <p class="muted">Create crisp vector SVG + 2048px PNG logos for clients &amp; exact 1280x769 Fiverr gig cover banners with zero distorted AI text.</p>
+            </div>
+          </div>
+          <div class="form-grid">
+            <div class="two-col">
+              <div class="field-row">
+                <label>Brand / Business Name</label>
+                <input id="logo-brand" type="text" placeholder="e.g. KhanScale, NovaCoffee, ApexLabs" />
+              </div>
+              <div class="field-row">
+                <label>Style</label>
+                <select id="logo-style">
+                  <option value="minimal">Modern Minimalist Tech</option>
+                  <option value="emblem">Luxury Geometric Emblem</option>
+                  <option value="monogram">Bold Monogram Badge</option>
+                  <option value="badge">Clean Startup Wordmark</option>
+                  <option value="split">Creative Gradient Mark</option>
+                </select>
+              </div>
+            </div>
+            <div class="field-row">
+              <label>Industry / Client Brief (What does the brand do?)</label>
+              <div class="input-with-mic">
+                <input id="logo-brief" type="text" placeholder="e.g. Specialty organic coffee roaster in London, warm gold & forest green vibe" />
+                <button class="btn-mic" data-target="logo-brief" title="Voice input">&#127908;</button>
+              </div>
+            </div>
+            <div class="btn-row">
+              <button id="btn-generate-logo" class="btn btn-primary">Generate Client Logo &amp; Brand Kit</button>
+            </div>
+          </div>
+        </div>
+        <div id="logos-list" class="stack"></div>
+      </section>
+
+      <!-- PRODUCTS TAB -->
+      <section id="tab-products" class="tab-panel">
+        <div class="card">
+          <div class="form-grid">
+            <div class="two-col">
+              <div class="field-row">
+                <label>Product Format</label>
+                <select id="prod-type">
+                  <option>Brand &amp; Logo Delivery Kit</option>
+                  <option>SaaS / Chatbot Blueprint</option>
+                  <option>Automation Workflow Spec</option>
+                  <option>Shopify Copywriting &amp; CRO Pack</option>
+                  <option>Marketing Playbook</option>
+                </select>
+              </div>
+              <div class="field-row">
+                <label>Target Client (Optional)</label>
+                <input id="prod-client" type="text" placeholder="e.g. D2C Skincare Brands" />
+              </div>
+            </div>
+            <div class="field-row">
+              <label>What should the agent build?</label>
+              <div class="input-with-mic">
+                <input id="prod-brief" type="text" placeholder="e.g. Complete Shopify AI support chatbot flow & prompt library" />
+                <button class="btn-mic" data-target="prod-brief" title="Voice input">&#127908;</button>
+              </div>
+            </div>
+            <button id="btn-build-product" class="btn btn-primary">Build Digital Product (PDF Ready)</button>
+          </div>
+        </div>
+        <div id="products-list" class="stack"></div>
+      </section>
+
+      <!-- CLIENT AI TAB -->
+      <section id="tab-chats" class="tab-panel">
+        <div class="chat-layout">
+          <aside class="chat-sidebar card">
+            <div class="sidebar-head">
+              <h3>Client Inbox</h3>
+              <button id="btn-new-thread" class="btn btn-primary btn-sm">+ New</button>
+            </div>
+            <div id="threads-list" class="stack-sm"></div>
+          </aside>
+          <div id="chat-main" class="chat-main card">
+            <div class="empty-state">Select a client thread or click <strong>+ New</strong> to start.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- WEBSITE, AUTO-SEO BLOGGER, GROWTH AGENT & ADSENSE HUB -->
+      <section id="tab-website" class="tab-panel">
+        <div class="subtab-bar">
+          <button class="subtab active" data-websub="seo">Auto-SEO Publisher</button>
+          <button class="subtab" data-websub="agent">Growth &amp; Update Agent</button>
+          <button class="subtab" data-websub="analytics">Visitors &amp; Inbox</button>
+          <button class="subtab" data-websub="publish">Publish Free &amp; AdSense</button>
+          <a href="/site/" target="_blank" rel="noopener" class="btn btn-outline btn-sm" style="margin-left:auto">Open Website &rarr;</a>
+        </div>
+
+        <!-- SUB 1: LIVE GOOGLE / MULTI-PLATFORM SEO & AUTO-PUBLISHER -->
+        <div id="websub-seo" class="websubpanel active">
+          <div class="card hero-card">
+            <div class="hero-header">
+              <div>
+                <h2>Auto-SEO Research &amp; Copyright-Free Publisher</h2>
+                <p class="muted">Scans live Google Trends, Google Search Autocomplete, Reddit &amp; Dev.to right now, then writes 100% original SEO articles straight to your website &amp; sitemap.xml.</p>
+              </div>
+            </div>
+            <div class="form-grid">
+              <div class="two-col">
+                <div class="field-row">
+                  <label>Optional Topic (Leave empty to auto-pick from Google/Reddit trends!)</label>
+                  <input id="web-topic-input" type="text" placeholder="Leave blank for Auto-Trend OR type topic (e.g. Best AI Invoice Tools)" />
+                </div>
+                <div class="field-row">
+                  <label>Website Category</label>
+                  <select id="web-cat-select">
+                    <option>AI &amp; Automation</option>
+                    <option>Online Business</option>
+                    <option>Tech Guides</option>
+                    <option>Productivity</option>
+                  </select>
+                </div>
+              </div>
+              <div class="btn-row">
+                <button id="btn-scan-web-trends" class="btn btn-outline">&#128269; Scan Live Google, Reddit &amp; Dev.to Trends</button>
+                <button id="btn-auto-publish-article" class="btn btn-primary">&#9889; Research &amp; Publish Original SEO Article</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="web-live-signals" class="card hidden">
+            <h3>Live Multi-Platform Search Signals</h3>
+            <p class="muted">Click any rising trend below to publish a 100% original, AdSense-safe SEO article on it.</p>
+            <div id="web-signals-chips" class="chip-row" style="margin-top:10px"></div>
+          </div>
+
+          <div class="section-title">
+            <h3>Published Website Articles (<span id="web-posts-count">0</span>)</h3>
+          </div>
+          <div id="web-posts-list" class="stack"></div>
+        </div>
+
+        <!-- SUB 2: WEBSITE GROWTH & LIVE UPDATE AGENT -->
+        <div id="websub-agent" class="websubpanel">
+          <div class="card">
+            <h3>Website Growth &amp; Update Agent</h3>
+            <p class="muted">Ask why views are low, request new website features/categories/colors, or run an AdSense audit. The agent can update your live website directly.</p>
+            <div class="chip-row" id="web-agent-prompts" style="margin:10px 0">
+              <button class="chip" data-prompt="Views kam aa rahe hain — website analytics aur SEO audit karo, aur traffic barhane ke liye site update + naya article suggest karo.">Diagnose Low Views</button>
+              <button class="chip" data-prompt="Website par ek nayi category 'AI Side Hustles' aur home page par ek Featured Newsletter/Offer banner section add karo.">Add New Feature &amp; Category</button>
+              <button class="chip" data-prompt="Google AdSense approval readiness check karo aur batao abhi kya kami hai.">AdSense Readiness Check</button>
+              <button class="chip" data-prompt="Website ka color theme modern Gold & Emerald (#10e58c) rakho aur announcement bar update karo.">Refresh Look &amp; Breaking Bar</button>
+            </div>
+            <div id="web-agent-chat" class="pre-box" style="min-height:180px;margin-bottom:10px">Agent ready. Ask anything about your website traffic, SEO, features, or design updates.</div>
+            <div id="web-agent-pending" class="hook-box hidden"></div>
+            <div class="input-with-mic">
+              <input id="web-agent-input" type="text" placeholder="Tell the agent what to diagnose, add, or update on your website..." />
+              <button id="btn-ask-web-agent" class="btn btn-primary">Ask Agent</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUB 3: VISITOR ANALYTICS, LOCATIONS & READER INBOX -->
+        <div id="websub-analytics" class="websubpanel">
+          <div id="web-admin-kpis" class="analytics-strip"></div>
+          <div class="two-col">
+            <div class="card">
+              <div class="card-head">
+                <h3>Visitor Locations (Countries &amp; Cities)</h3>
+                <button id="btn-refresh-web-data" class="btn btn-ghost btn-sm">Refresh</button>
+              </div>
+              <div id="web-admin-locations" class="stack-sm" style="margin-top:10px"></div>
+            </div>
+            <div class="card">
+              <div class="card-head">
+                <h3>Reader Comments &amp; Messages</h3>
+                <button id="btn-autoreply-inbox" class="btn btn-primary btn-sm">AI Auto-Reply Pending</button>
+              </div>
+              <div id="web-admin-inbox" class="stack-sm" style="margin-top:10px"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUB 4: FREE HOSTING (GITHUB PAGES / NETLIFY) & ADSENSE -->
+        <div id="websub-publish" class="websubpanel">
+          <div class="card">
+            <h3>Google AdSense, GA4 &amp; Search Console Settings</h3>
+            <div class="form-grid">
+              <div class="two-col">
+                <div class="field-row">
+                  <label>Site Name</label>
+                  <input id="cfg-site-name" type="text" placeholder="KhanScale Pulse" />
+                </div>
+                <div class="field-row">
+                  <label>Site Public URL (e.g. https://username.github.io/site)</label>
+                  <input id="cfg-domain-url" type="text" placeholder="https://yourname.github.io/pulse" />
+                </div>
+              </div>
+              <div class="two-col">
+                <div class="field-row">
+                  <label>Google AdSense Publisher ID (when approved)</label>
+                  <input id="cfg-adsense-id" type="text" placeholder="ca-pub-xxxxxxxxxxxxxxxx" />
+                </div>
+                <div class="field-row">
+                  <label>Google Analytics 4 ID (Optional)</label>
+                  <input id="cfg-ga4-id" type="text" placeholder="G-XXXXXXXXXX" />
+                </div>
+              </div>
+              <div class="two-col">
+                <div class="field-row">
+                  <label>Google Search Console Verification Code (Optional)</label>
+                  <input id="cfg-gsc-code" type="text" placeholder="verification content token" />
+                </div>
+                <div class="field-row">
+                  <label>Cloudflare Worker URL (for 24/7 Cloud Auto-Reply &amp; Geo)</label>
+                  <input id="cfg-worker-url" type="text" placeholder="https://your-worker.workers.dev" />
+                </div>
+              </div>
+              <button id="btn-save-site-settings" class="btn btn-primary">Save Website &amp; AdSense Settings (Updates ads.txt &amp; sitemap)</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Publish Live Online For Free (1-Click GitHub Pages OR Drag-Drop)</h3>
+            <p class="muted">Option 1 (Fastest Manual Free): Open <a href="https://app.netlify.com/drop" target="_blank" rel="noopener" style="color:var(--primary)">Netlify Drop</a> or Cloudflare Pages and drag the <strong>website/</strong> folder onto it — instant free HTTPS link!<br/>Option 2 (1-Click Auto-Sync via GitHub): Enter your GitHub repo below to push updated articles, sitemap &amp; config directly from GigForge.</p>
+            <div class="form-grid">
+              <div class="two-col">
+                <div class="field-row">
+                  <label>GitHub Username</label>
+                  <input id="gh-owner" type="text" placeholder="alikhan001411" />
+                </div>
+                <div class="field-row">
+                  <label>GitHub Repository Name (for Website)</label>
+                  <input id="gh-repo" type="text" placeholder="khanscale-blog" />
+                </div>
+              </div>
+              <div class="two-col">
+                <div class="field-row">
+                  <label>Branch &amp; Subfolder (use "website" if same repo, blank if root)</label>
+                  <div style="display:flex;gap:8px">
+                    <input id="gh-branch" type="text" value="main" placeholder="main" />
+                    <input id="gh-base-dir" type="text" value="website" placeholder="website or blank" />
+                  </div>
+                </div>
+                <div class="field-row">
+                  <label>GitHub Personal Access Token (repo contents write)</label>
+                  <input id="gh-token" type="password" placeholder="ghp_... (stored locally on your PC)" />
+                </div>
+              </div>
+              <div class="btn-row" style="justify-content:space-between">
+                <label style="display:flex;align-items:center;gap:8px;font-size:0.86rem;cursor:pointer">
+                  <input id="gh-auto-sync" type="checkbox" checked style="width:auto" />
+                  Auto-Sync LIVE to GitHub on every new article / agent update
+                </label>
+                <button id="btn-push-github-site" class="btn btn-primary">&#128640; Push Full Website to GitHub Now</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MULTI-PROVIDER API KEYS & AUTO-FAILOVER MODAL -->
+  <div id="key-modal" class="modal hidden no-print">
+    <div class="modal-card modal-wide">
+      <div class="card-head">
+        <div>
+          <h3>AI Engines &amp; Auto-Failover (7 Free/Fast APIs)</h3>
+          <p class="muted">Add keys for any 1 or more providers. If one model or API is busy, rate-limited, or unavailable, GigForge automatically switches to the next working model &amp; provider.</p>
+        </div>
+        <button id="btn-close-key" class="btn btn-ghost btn-sm">Close</button>
+      </div>
+      <div id="providers-list" class="providers-scroll"></div>
+      <div class="btn-row" style="margin-top:14px;justify-content:space-between">
+        <button id="btn-reset-models" class="btn btn-ghost btn-sm">Reset Default Models</button>
+        <button id="btn-save-key" class="btn btn-primary">Save All Keys &amp; Priority</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- NEW CLIENT THREAD MODAL -->
+  <div id="thread-modal" class="modal hidden no-print">
+    <div class="modal-card">
+      <h3>Incoming Client Chat</h3>
+      <div class="chip-row" id="client-presets">
+        <button class="chip" data-preset="logo">Fiverr Logo Client</button>
+        <button class="chip" data-preset="shopify">Shopify AI Bot</button>
+        <button class="chip" data-preset="urdu">Roman Urdu Client</button>
+      </div>
+      <div class="form-grid">
+        <div class="field-row">
+          <label>Client Name</label>
+          <input id="new-client-name" type="text" placeholder="Elena Vance" />
+        </div>
+        <div class="field-row">
+          <label>Gig / Project Topic</label>
+          <input id="new-client-gig" type="text" placeholder="Minimalist Logo & Brand Kit" />
+        </div>
+        <div class="field-row">
+          <label>Client's Message</label>
+          <textarea id="new-client-msg" rows="3" placeholder="Paste client message here..."></textarea>
+        </div>
+        <div class="btn-row">
+          <button id="btn-create-thread" class="btn btn-primary">Start &amp; Auto-Reply</button>
+          <button id="btn-close-thread-modal" class="btn btn-ghost">Cancel</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PRINTABLE PRODUCT AREA -->
+  <div id="print-area" class="print-only"></div>
+
+  <script src="./app.js"></script>
+  <script src="./website-hub.js"></script>
+</body>
+</html>

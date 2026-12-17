@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KhanScale Pulse — AI Workflows &amp; Digital Growth</title>
+  <meta name="description" content="Practical AI workflows, digital business guides, and original tech tutorials." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="breaking-bar" class="breaking-bar hidden">
+    <span class="breaking-tag">TRENDING</span>
+    <span id="announcement-text"></span>
+  </div>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#home" class="brand" id="nav-brand-link">
+        <span class="brand-mark" id="brand-mark">KP</span>
+        <span>
+          <strong id="site-title" class="brand-name">KhanScale Pulse</strong>
+          <small id="site-tagline" class="brand-sub">AI Workflows &amp; Growth</small>
+        </span>
+      </a>
+
+      <nav class="main-nav">
+        <button class="nav-link active" data-route="home">Home</button>
+        <button class="nav-link" data-route="analytics">Visitor Locations</button>
+        <button class="nav-link" data-route="about">About</button>
+        <button class="nav-link" data-route="contact">Contact</button>
+      </nav>
+
+      <div class="header-tools">
+        <input id="site-search" type="search" placeholder="Search articles..." aria-label="Search articles" />
+        <button id="btn-theme-toggle" class="icon-btn" title="Switch Light / Dark Mode">&#9680;</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-wrap">
+    <!-- TOP ADSENSE SLOT (Auto-activates when ca-pub ID is saved) -->
+    <div id="ad-slot-top" class="ad-slot hidden"></div>
+
+    <!-- HOME / BLOG FEED -->
+    <section id="view-home" class="page-view active">
+      <div id="category-bar" class="cat-bar"></div>
+      <div id="extra-sections"></div>
+
+      <div class="content-grid">
+        <div class="feed-col">
+          <div id="featured-post"></div>
+          <div id="posts-grid" class="posts-grid"></div>
+        </div>
+
+        <aside class="sidebar-col">
+          <div id="newsletter-card" class="side-card">
+            <h3>Weekly Trend Brief</h3>
+            <p class="muted">Get original AI, SEO &amp; tech breakdowns straight to your inbox.</p>
+            <form id="newsletter-form" class="stack-form">
+              <input id="nl-email" type="email" required placeholder="you@example.com" />
+              <button type="submit" class="btn-accent">Subscribe Free</button>
+            </form>
+            <div id="nl-status" class="mini-note"></div>
+          </div>
+
+          <div class="side-card">
+            <h3>Live Reader Reach</h3>
+            <div id="sidebar-stats" class="mini-stats"></div>
+            <button class="btn-outline full-w" onclick="navigateTo('analytics')">View Locations &amp; Analytics</button>
+          </div>
+
+          <div id="ad-slot-sidebar" class="ad-slot hidden"></div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ARTICLE READER VIEW -->
+    <section id="view-post" class="page-view">
+      <button class="btn-outline" onclick="navigateTo('home')">&larr; All Articles</button>
+      <article id="post-reader" class="article-shell"></article>
+      <div id="ad-slot-article" class="ad-slot hidden"></div>
+      <section id="comments-section" class="comments-box"></section>
+    </section>
+
+    <!-- VISITOR & LOCATION ANALYTICS PAGE -->
+    <section id="view-analytics" class="page-view">
+      <div class="page-head">
+        <h1>Website Traffic &amp; Visitor Locations</h1>
+        <p class="muted">Real-time view counts, visitor countries &amp; cities, traffic sources, and top-performing articles.</p>
+      </div>
+      <div id="analytics-kpis" class="kpi-grid"></div>
+      <div class="analytics-panels">
+        <div class="side-card">
+          <h3>Visitors by Country</h3>
+          <div id="countries-list" class="bar-list"></div>
+        </div>
+        <div class="side-card">
+          <h3>Top Cities &amp; Sources</h3>
+          <div id="cities-sources-list" class="bar-list"></div>
+        </div>
+      </div>
+      <div class="side-card" style="margin-top:16px">
+        <h3>Recent Visitor Activity</h3>
+        <div id="recent-visits-list" class="visits-table"></div>
+      </div>
+    </section>
+
+    <!-- ABOUT PAGE (AdSense Required) -->
+    <section id="view-about" class="page-view legal-page">
+      <h1>About <span class="dyn-site-name">KhanScale Pulse</span></h1>
+      <p><strong><span class="dyn-site-name">KhanScale Pulse</span></strong> publishes practical, research-backed guides on artificial intelligence workflows, online business systems, productivity, and modern digital tools.</p>
+      <p>Every guide is built around real search questions, clear step-by-step explanations, and original examples—without fluff or copied material.</p>
+      <h3>Editorial Standards</h3>
+      <ul>
+        <li>100% original articles structured for clarity and real-world use.</li>
+        <li>Transparent tools, pricing realities, and beginner-friendly instructions.</li>
+        <li>Direct reader feedback via comments and our contact desk.</li>
+      </ul>
+    </section>
+
+    <!-- CONTACT PAGE (AdSense Required + AI Auto-Reply) -->
+    <section id="view-contact" class="page-view legal-page">
+      <h1>Contact &amp; Reader Support</h1>
+      <p class="muted">Have a question, topic request, or business inquiry? Send us a message below and get a prompt reply.</p>
+      <div class="contact-grid">
+        <form id="contact-form" class="side-card stack-form">
+          <label>Your Name</label>
+          <input id="ct-name" type="text" required placeholder="Alex Morgan" />
+          <label>Email Address</label>
+          <input id="ct-email" type="email" required placeholder="alex@example.com" />
+          <label>Message / Question</label>
+          <textarea id="ct-message" rows="4" required placeholder="Ask us anything or suggest a guide topic..."></textarea>
+          <button type="submit" class="btn-accent">Send Message</button>
+          <div id="ct-reply-box" class="ai-reply-box hidden"></div>
+        </form>
+        <div class="side-card">
+          <h3>Direct Info</h3>
+          <p><strong>Editorial Email:</strong> <span id="dyn-contact-email">hello@khanscale.studio</span></p>
+          <p class="muted">Average automated acknowledgment: instant. Editorial follow-up: within 24 hours.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- PRIVACY, TERMS & DISCLAIMER (AdSense Mandatory Pages) -->
+    <section id="view-privacy" class="page-view legal-page">
+      <h1>Privacy Policy</h1>
+      <p>At <span class="dyn-site-name">KhanScale Pulse</span>, accessible from our website, visitor privacy is a priority. This Privacy Policy outlines the types of information collected and how we use it.</p>
+      <h3>Log Files &amp; Analytics</h3>
+      <p>We record standard non-personally-identifying visit metrics such as page views, approximate country/city region, browser type, and referral source to improve content quality.</p>
+      <h3>Google AdSense &amp; Advertising Cookies</h3>
+      <p>Third-party vendors, including Google, may use cookies (such as the DoubleClick DART cookie) to serve ads based on a user's prior visits to this website or other websites. Users may opt out of personalized advertising by visiting Google Ads Settings.</p>
+      <h3>Consent</h3>
+      <p>By using our website, you hereby consent to our Privacy Policy and agree to its terms.</p>
+    </section>
+
+    <section id="view-terms" class="page-view legal-page">
+      <h1>Terms &amp; Conditions</h1>
+      <p>By accessing <span class="dyn-site-name">KhanScale Pulse</span>, you agree to use published guides for lawful personal or commercial learning. Redistribution or bulk scraping of full articles without permission is prohibited.</p>
+    </section>
+
+    <section id="view-disclaimer" class="page-view legal-page">
+      <h1>Disclaimer</h1>
+      <p>All articles on <span class="dyn-site-name">KhanScale Pulse</span> are provided for educational and informational purposes only and do not constitute financial or legal advice.</p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong class="dyn-site-name">KhanScale Pulse</strong>
+        <p class="muted">&copy; <span id="footer-year"></span> All rights reserved.</p>
+      </div>
+      <div class="footer-links">
+        <button class="foot-link" onclick="navigateTo('about')">About</button>
+        <button class="foot-link" onclick="navigateTo('contact')">Contact</button>
+        <button class="foot-link" onclick="navigateTo('privacy')">Privacy Policy</button>
+        <button class="foot-link" onclick="navigateTo('terms')">Terms</button>
+        <button class="foot-link" onclick="navigateTo('disclaimer')">Disclaimer</button>
+        <a class="foot-link" href="./sitemap.xml" target="_blank">Sitemap</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="./site.js"></script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+{
+  "siteName": "KhanScale Pulse",
+  "tagline": "Practical AI Workflows, Digital Growth & Modern Tech Guides",
+  "domainUrl": "https://khanscale.github.io",
+  "contactEmail": "hello@khanscale.studio",
+  "accentColor": "#10e58c",
+  "themeMode": "dark",
+  "announcementBar": "Daily original SEO guides on AI tools, business automation & online growth.",
+  "categories": [
+    "AI & Automation",
+    "Online Business",
+    "Tech Guides",
+    "Productivity"
+  ],
+  "adsensePublisherId": "",
+  "ga4MeasurementId": "",
+  "gscVerification": "",
+  "aiWorkerUrl": "",
+  "features": {
+    "showBreakingBar": true,
+    "showNewsletter": true,
+    "showComments": true,
+    "showContactWidget": true,
+    "showAdsSlots": true,
+    "showRelatedPosts": true
+  },
+  "extraSections": []
+}

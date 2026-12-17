@@ -1,0 +1,2 @@
+# Google AdSense ads.txt
+# Replace with your ca-pub ID via GigForge -> Website & SEO -> Publish Free & AdSense
