@@ -7,12 +7,12 @@
   <meta name="description" content="Practical AI workflows, digital business guides, and original tech tutorials." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <div id="breaking-bar" class="breaking-bar hidden">
-    <span class="breaking-tag">TRENDING</span>
+    <span class="breaking-tag">Edition</span>
     <span id="announcement-text"></span>
   </div>
 
@@ -51,13 +51,17 @@
       <div class="content-grid">
         <div class="feed-col">
           <div id="featured-post"></div>
+          <div class="section-divider">
+            <h3>More Practical Guides</h3>
+            <span id="posts-total-label" class="muted" style="font-size:0.82rem"></span>
+          </div>
           <div id="posts-grid" class="posts-grid"></div>
         </div>
 
         <aside class="sidebar-col">
-          <div id="newsletter-card" class="side-card">
-            <h3>Weekly Trend Brief</h3>
-            <p class="muted">Get original AI, SEO &amp; tech breakdowns straight to your inbox.</p>
+          <div id="newsletter-card" class="side-card" style="border-top:3px solid var(--accent)">
+            <h3>Weekly Dispatch</h3>
+            <p class="muted" style="font-size:0.88rem;margin:0">Practical breakdowns on AI workflows, online business &amp; digital tools — sent once a week.</p>
             <form id="newsletter-form" class="stack-form">
               <input id="nl-email" type="email" required placeholder="you@example.com" />
               <button type="submit" class="btn-accent">Subscribe Free</button>
@@ -66,9 +70,17 @@
           </div>
 
           <div class="side-card">
-            <h3>Explore Topics</h3>
-            <p class="muted" style="font-size:0.86rem;margin-top:0">Curated guides built for practical, real-world execution.</p>
-            <div id="sidebar-topics" class="cat-bar" style="margin-bottom:0"></div>
+            <h3>Browse Topics</h3>
+            <div id="sidebar-topics" class="topic-list"></div>
+          </div>
+
+          <div class="side-card">
+            <h3>About This Desk</h3>
+            <p class="muted" style="font-size:0.87rem;margin:0 0 12px">Independent step-by-step guides researched for clarity, practical execution, and zero fluff.</p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="btn-outline" onclick="navigateTo('about')">Editorial Policy</button>
+              <button class="btn-outline" onclick="navigateTo('contact')">Write to Us</button>
+            </div>
           </div>
 
           <div id="ad-slot-sidebar" class="ad-slot hidden"></div>
@@ -247,17 +259,31 @@
   </main>
 
   <footer class="site-footer">
-    <div class="container footer-inner">
-      <div>
-        <strong class="dyn-site-name">KhanScale Pulse</strong>
-        <p class="muted">&copy; <span id="footer-year"></span> All rights reserved.</p>
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <strong class="editorial-serif" style="font-size:1.25rem"><span class="dyn-site-name">KhanScale Pulse</span></strong>
+          <p class="muted" style="margin:8px 0 10px;max-width:340px">Independent editorial guides on artificial intelligence workflows, freelancing systems, online business, and modern web tools.</p>
+          <p style="margin:0;font-size:0.86rem"><span class="muted">Editorial Desk:</span> <a id="footer-email-link" href="mailto:aliirehman74@gmail.com" style="color:var(--accent);text-decoration:none;font-weight:600">aliirehman74@gmail.com</a></p>
+        </div>
+        <div>
+          <h4 class="footer-col-title">Sections</h4>
+          <div id="footer-topics" class="footer-col-links"></div>
+        </div>
+        <div>
+          <h4 class="footer-col-title">Publication &amp; Legal</h4>
+          <div class="footer-col-links">
+            <button class="foot-link" onclick="navigateTo('about')">About Us</button>
+            <button class="foot-link" onclick="navigateTo('contact')">Contact Desk</button>
+            <button class="foot-link" onclick="navigateTo('privacy')">Privacy Policy</button>
+            <button class="foot-link" onclick="navigateTo('terms')">Terms &amp; Conditions</button>
+            <button class="foot-link" onclick="navigateTo('disclaimer')">Disclaimer</button>
+          </div>
+        </div>
       </div>
-      <div class="footer-links">
-        <button class="foot-link" onclick="navigateTo('about')">About</button>
-        <button class="foot-link" onclick="navigateTo('contact')">Contact</button>
-        <button class="foot-link" onclick="navigateTo('privacy')">Privacy Policy</button>
-        <button class="foot-link" onclick="navigateTo('terms')">Terms</button>
-        <button class="foot-link" onclick="navigateTo('disclaimer')">Disclaimer</button>
+      <div class="footer-bottom">
+        <span>&copy; <span id="footer-year"></span> <span class="dyn-site-name">KhanScale Pulse</span>. All rights reserved.</span>
+        <span>Published independently for practical clarity.</span>
       </div>
     </div>
   </footer>

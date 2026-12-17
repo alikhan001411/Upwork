@@ -76,20 +76,35 @@ async function saveSiteFile(file, content) {
   }
 }
 
+function updateThemeButtonIcon() {
+  const btn = document.getElementById('btn-theme-toggle');
+  if (!btn) return;
+  const isDark = document.body.classList.contains('dark-mode');
+  btn.innerHTML = isDark ? '&#9728;' : '&#9790;';
+  btn.title = isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode';
+}
+
 function applySiteConfig() {
   const name = siteConfig.siteName || 'KhanScale Pulse';
-  const accent = safeHex(siteConfig.accentColor, '#10e58c');
+  const email = siteConfig.contactEmail || 'aliirehman74@gmail.com';
+  const accent = safeHex(siteConfig.accentColor, '#0f766e');
   document.documentElement.style.setProperty('--accent', accent);
   document.getElementById('site-title').textContent = name;
   document.getElementById('site-tagline').textContent = siteConfig.tagline || '';
   document.getElementById('brand-mark').textContent = name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || 'KP';
-  document.getElementById('dyn-contact-email').textContent = siteConfig.contactEmail || 'aliirehman74@gmail.com';
+  document.getElementById('dyn-contact-email').textContent = email;
+  const footMail = document.getElementById('footer-email-link');
+  if (footMail) {
+    footMail.textContent = email;
+    footMail.href = `mailto:${email}`;
+  }
   document.querySelectorAll('.dyn-site-name').forEach((el) => { el.textContent = name; });
   document.title = `${name} — ${siteConfig.tagline || 'Guides & Insights'}`;
   document.getElementById('footer-year').textContent = new Date().getFullYear();
 
-  const savedTheme = localStorage.getItem('site_theme_pref') || siteConfig.themeMode || 'dark';
-  document.body.classList.toggle('light-mode', savedTheme === 'light');
+  const savedTheme = localStorage.getItem('site_theme_mode_v2') || siteConfig.themeMode || 'light';
+  document.body.classList.toggle('dark-mode', savedTheme === 'dark');
+  updateThemeButtonIcon();
 
   const bar = document.getElementById('breaking-bar');
   if (siteConfig.features?.showBreakingBar !== false && siteConfig.announcementBar) {
@@ -417,24 +432,30 @@ function renderHomeFeed() {
 
   const featHost = document.getElementById('featured-post');
   const gridHost = document.getElementById('posts-grid');
+  const totalLabel = document.getElementById('posts-total-label');
   if (!filtered.length) {
     featHost.innerHTML = '';
-    gridHost.innerHTML = '<div class="side-card">No matching articles found yet. Publish a new SEO guide from GigForge!</div>';
+    if (totalLabel) totalLabel.textContent = '0 guides';
+    gridHost.innerHTML = '<div class="side-card">No matching articles found yet. Try another keyword or topic.</div>';
     return;
   }
 
   const [first, ...rest] = filtered;
+  if (totalLabel) totalLabel.textContent = `${filtered.length} published ${filtered.length === 1 ? 'guide' : 'guides'}`;
+  const fmtDate = (d) => new Date(d || Date.now()).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
   featHost.innerHTML = `
-    <div class="featured-card" onclick="openPost('${escapeHtml(first.slug)}')">
-      <div class="featured-banner" style="background:linear-gradient(135deg, ${safeHex(first.coverColor, '#10e58c')}33, rgba(15,23,20,0.92))">
+    <article class="featured-card" onclick="openPost('${escapeHtml(first.slug)}')">
+      <div class="featured-banner">
         <span class="tag-pill">${escapeHtml(first.category || 'Featured')}</span>
-        <h2 style="font-size:1.65rem;margin-bottom:6px">${escapeHtml(first.title)}</h2>
-        <p class="muted" style="margin:0">${first.readMinutes || 5} min read • ${new Date(first.publishedAt || Date.now()).toLocaleDateString()}</p>
+        <h2 style="font-size:1.95rem;margin-bottom:10px">${escapeHtml(first.title)}</h2>
+        <p class="featured-meta">By ${escapeHtml(first.author || 'Editorial Team')} &bull; ${fmtDate(first.publishedAt)} &bull; ${first.readMinutes || 5} min read</p>
       </div>
       <div class="featured-body">
-        <p style="margin:0">${escapeHtml(first.summary || first.metaDescription || '')}</p>
+        <p class="muted" style="margin:0;font-size:1rem;line-height:1.65">${escapeHtml(first.summary || first.metaDescription || '')}</p>
+        <span class="read-more-link">Continue reading &rarr;</span>
       </div>
-    </div>
+    </article>
   `;
 
   gridHost.innerHTML = rest.map((p) => `
@@ -442,20 +463,36 @@ function renderHomeFeed() {
       <div>
         <span class="tag-pill">${escapeHtml(p.category || 'Guide')}</span>
         <h3>${escapeHtml(p.title)}</h3>
-        <p class="muted">${escapeHtml(p.summary || p.metaDescription || '')}</p>
+        <p class="muted" style="margin:0">${escapeHtml(p.summary || p.metaDescription || '')}</p>
       </div>
-      <div class="muted" style="font-size:0.8rem;margin-top:10px">${p.readMinutes || 5} min read &rarr;</div>
+      <div class="post-card-meta">
+        <span>${fmtDate(p.publishedAt)}</span>
+        <span>${p.readMinutes || 5} min read &rarr;</span>
+      </div>
     </article>
   `).join('');
 }
 
 function renderSidebarStats() {
+  const cats = siteConfig.categories || ['AI & Automation', 'Online Business', 'Tech Guides', 'Productivity'];
   const topicsEl = document.getElementById('sidebar-topics');
   if (topicsEl) {
-    const cats = siteConfig.categories || ['AI & Automation', 'Online Business', 'Tech Guides', 'Productivity'];
-    topicsEl.innerHTML = cats.map((c) => `
-      <button class="cat-pill ${c === activeCategory ? 'active' : ''}" onclick="setCategory('${escapeHtml(c)}')">${escapeHtml(c)}</button>
-    `).join('');
+    topicsEl.innerHTML = cats.map((c) => {
+      const cnt = posts.filter((p) => (p.category || '').toLowerCase() === c.toLowerCase()).length;
+      return `
+        <button class="topic-row-btn ${c === activeCategory ? 'active' : ''}" onclick="setCategory('${escapeHtml(c)}')">
+          <span>${escapeHtml(c)}</span>
+          <span class="topic-count">${cnt}</span>
+        </button>
+      `;
+    }).join('');
+  }
+  const footTopics = document.getElementById('footer-topics');
+  if (footTopics) {
+    footTopics.innerHTML = [
+      `<button class="foot-link" onclick="setCategory('ALL')">All Guides</button>`,
+      ...cats.map((c) => `<button class="foot-link" onclick="setCategory('${escapeHtml(c)}')">${escapeHtml(c)}</button>`),
+    ].join('');
   }
   const el = document.getElementById('sidebar-stats');
   if (!el || siteConfig.features?.showPublicAnalytics !== true) return;
@@ -586,8 +623,10 @@ function renderCommentsForPost(post) {
 
 window.setCategory = (cat) => {
   activeCategory = cat;
+  if (!document.getElementById('view-home').classList.contains('active')) window.navigateTo('home');
   renderCategoriesAndExtras();
   renderHomeFeed();
+  renderSidebarStats();
 };
 
 window.openPost = async (slug) => {
@@ -599,16 +638,17 @@ window.openPost = async (slug) => {
   const metaDesc = document.querySelector('meta[name="description"]');
   if (metaDesc) metaDesc.setAttribute('content', post.metaDescription || post.summary || '');
 
+  const fmtDate = new Date(post.publishedAt || Date.now()).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
   const reader = document.getElementById('post-reader');
   reader.innerHTML = `
     <span class="tag-pill">${escapeHtml(post.category || 'Guide')}</span>
-    <h1 style="font-size:2rem;margin-bottom:8px">${escapeHtml(post.title)}</h1>
-    <p class="muted">By ${escapeHtml(post.author || 'Editorial Team')} • ${new Date(post.publishedAt || Date.now()).toLocaleDateString()} • ${post.readMinutes || 5} min read</p>
-    <div class="featured-banner" style="border-radius:14px;margin:16px 0;background:linear-gradient(135deg, ${safeHex(post.coverColor, '#10e58c')}2a, rgba(15,23,20,0.92))">
-      <p style="margin:0;font-weight:600">${escapeHtml(post.summary || post.metaDescription || '')}</p>
+    <h1 style="font-size:2.2rem;margin-bottom:10px">${escapeHtml(post.title)}</h1>
+    <p class="muted" style="margin-bottom:0">By ${escapeHtml(post.author || 'Editorial Team')} &bull; ${fmtDate} &bull; ${post.readMinutes || 5} min read</p>
+    <div class="article-lead-callout">
+      <p style="margin:0;font-weight:500">${escapeHtml(post.summary || post.metaDescription || '')}</p>
     </div>
     <div class="article-content">${renderMarkdownSafe(post.bodyMarkdown)}</div>
-    ${post.keywords?.length ? `<div style="margin-top:20px;display:flex;flex-wrap:wrap;gap:6px">${post.keywords.map((k) => `<span class="tag-pill">#${escapeHtml(k)}</span>`).join('')}</div>` : ''}
+    ${post.keywords?.length ? `<div style="margin-top:24px;padding-top:16px;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;gap:6px">${post.keywords.map((k) => `<span class="tag-pill">#${escapeHtml(k)}</span>`).join('')}</div>` : ''}
   `;
 
   renderCommentsForPost(post);
@@ -669,8 +709,9 @@ document.getElementById('site-search').addEventListener('input', (e) => {
   renderHomeFeed();
 });
 document.getElementById('btn-theme-toggle').addEventListener('click', () => {
-  const isLight = document.body.classList.toggle('light-mode');
-  localStorage.setItem('site_theme_pref', isLight ? 'light' : 'dark');
+  const isDark = document.body.classList.toggle('dark-mode');
+  localStorage.setItem('site_theme_mode_v2', isDark ? 'dark' : 'light');
+  updateThemeButtonIcon();
 });
 
 document.getElementById('newsletter-form').addEventListener('submit', async (ev) => {
