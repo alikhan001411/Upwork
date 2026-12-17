@@ -1,7 +1,7 @@
 {
   "siteName": "KhanScale Pulse",
   "tagline": "Practical AI Workflows, Digital Growth & Modern Tech Guides",
-  "domainUrl": "https://khanscale.github.io",
+  "domainUrl": "https://khanscale-pulse.khanscale-puls.workers.dev",
   "contactEmail": "hello@khanscale.studio",
   "accentColor": "#10e58c",
   "themeMode": "dark",
@@ -22,7 +22,8 @@
     "showComments": true,
     "showContactWidget": true,
     "showAdsSlots": true,
-    "showRelatedPosts": true
+    "showRelatedPosts": true,
+    "showPublicAnalytics": false
   },
   "extraSections": []
 }

@@ -341,8 +341,15 @@ function renderHomeFeed() {
 }
 
 function renderSidebarStats() {
+  const topicsEl = document.getElementById('sidebar-topics');
+  if (topicsEl) {
+    const cats = siteConfig.categories || ['AI & Automation', 'Online Business', 'Tech Guides', 'Productivity'];
+    topicsEl.innerHTML = cats.map((c) => `
+      <button class="cat-pill ${c === activeCategory ? 'active' : ''}" onclick="setCategory('${escapeHtml(c)}')">${escapeHtml(c)}</button>
+    `).join('');
+  }
   const el = document.getElementById('sidebar-stats');
-  if (!el) return;
+  if (!el || siteConfig.features?.showPublicAnalytics !== true) return;
   const topCountry = Object.entries(analytics.countries || {}).sort((a, b) => b[1] - a[1])[0]?.[0] || '--';
   el.innerHTML = `
     <div class="stat-tile"><strong>${analytics.totalViews || 0}</strong><span class="muted">Views</span></div>
@@ -480,13 +487,26 @@ function showView(name) {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
+function updateCreatorLockUi() {
+  const lockCard = document.getElementById('creator-lock-card');
+  const unlockedArea = document.getElementById('creator-unlocked-area');
+  if (!lockCard || !unlockedArea) return;
+  const isUnlocked = sessionStorage.getItem('ks_creator_unlocked') === '1';
+  lockCard.classList.toggle('hidden', isUnlocked);
+  unlockedArea.classList.toggle('hidden', !isUnlocked);
+  if (isUnlocked) {
+    renderAnalyticsPage();
+    hydrateCreatorPublisherForm();
+  }
+}
+
 window.navigateTo = (route) => {
   if (route === 'home') {
     window.history.replaceState({}, '', window.location.pathname);
     document.title = `${siteConfig.siteName || 'KhanScale Pulse'} — ${siteConfig.tagline || ''}`;
   }
   showView(route);
-  if (route === 'analytics') renderAnalyticsPage();
+  if (route === 'analytics') updateCreatorLockUi();
   else if (route !== 'post') recordVisit(`/${route}`);
 };
 
@@ -539,6 +559,195 @@ document.getElementById('contact-form').addEventListener('submit', async (ev) =>
   document.getElementById('ct-message').value = '';
 });
 
+function hydrateCreatorPublisherForm() {
+  const catSel = document.getElementById('cr-category');
+  if (catSel) {
+    const cats = siteConfig.categories || ['AI & Automation', 'Online Business', 'Tech Guides', 'Productivity'];
+    catSel.innerHTML = cats.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+  }
+  try {
+    const saved = JSON.parse(localStorage.getItem('ks_creator_pub_cfg') || '{}');
+    const setV = (id, v) => { const el = document.getElementById(id); if (el && v) el.value = v; };
+    setV('cr-ai-key', saved.aiKey);
+    setV('cr-gh-repo', saved.ghRepo || 'alikhan001411/Upwork');
+    setV('cr-gh-token', saved.ghToken);
+  } catch { /* ignore */ }
+}
+
+async function generateArticleFromBrowser(aiKey, topic, category) {
+  const prompt = `Write an original, helpful 800-1100 word SEO guide in English.\nCategory: ${category}\nTopic: ${topic || 'High-demand evergreen AI automation workflow for online creators'}\nReturn ONLY valid JSON with keys: title, slug, metaDescription, summary, readMinutes (integer), keywords (array of 4 strings), bodyMarkdown (using ## and ### headings).`;
+  let raw = '';
+  if (aiKey.startsWith('AIza')) {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(aiKey)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: { responseMimeType: 'application/json' },
+      }),
+    });
+    if (!res.ok) throw new Error('Gemini API error (' + res.status + '). Check your key.');
+    const j = await res.json();
+    raw = j?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  } else {
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aiKey}` },
+      body: JSON.stringify({
+        model: 'llama-3.3-70b-versatile',
+        messages: [
+          { role: 'system', content: 'You are an expert SEO editor. Reply ONLY with raw valid JSON.' },
+          { role: 'user', content: prompt },
+        ],
+        response_format: { type: 'json_object' },
+      }),
+    });
+    if (!res.ok) throw new Error('Groq API error (' + res.status + '). Check your key.');
+    const j = await res.json();
+    raw = j?.choices?.[0]?.message?.content || '';
+  }
+  const cleanJson = raw.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+  return JSON.parse(cleanJson);
+}
+
+async function pushGithubFileDirect(ownerRepo, token, path, textContent, msg) {
+  const apiUrl = `https://api.github.com/repos/${ownerRepo}/contents/${path}`;
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    Accept: 'application/vnd.github+json',
+    'Content-Type': 'application/json',
+  };
+  let sha;
+  const getRes = await fetch(`${apiUrl}?ref=main`, { headers });
+  if (getRes.ok) {
+    const gJson = await getRes.json();
+    sha = gJson?.sha;
+  }
+  const bytes = new TextEncoder().encode(textContent);
+  let bin = '';
+  bytes.forEach((b) => { bin += String.fromCharCode(b); });
+  const putRes = await fetch(apiUrl, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ message: msg, content: btoa(bin), branch: 'main', ...(sha ? { sha } : {}) }),
+  });
+  if (!putRes.ok) {
+    const err = await putRes.json().catch(() => ({}));
+    throw new Error(err.message || `GitHub push failed (${putRes.status})`);
+  }
+}
+
+document.getElementById('btn-cr-unlock')?.addEventListener('click', () => {
+  const pinInput = document.getElementById('cr-unlock-input').value.trim();
+  if (!pinInput || pinInput.length < 4) return alert('Enter at least a 4-character Creator PIN.');
+  const savedPin = localStorage.getItem('ks_creator_pin_v1');
+  if (!savedPin) {
+    localStorage.setItem('ks_creator_pin_v1', pinInput);
+    sessionStorage.setItem('ks_creator_unlocked', '1');
+  } else if (savedPin === pinInput) {
+    sessionStorage.setItem('ks_creator_unlocked', '1');
+  } else {
+    return alert('Incorrect Creator PIN.');
+  }
+  document.getElementById('cr-unlock-input').value = '';
+  updateCreatorLockUi();
+});
+
+document.getElementById('btn-cr-lock')?.addEventListener('click', () => {
+  sessionStorage.removeItem('ks_creator_unlocked');
+  updateCreatorLockUi();
+});
+
+document.getElementById('creator-publish-form')?.addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const statusEl = document.getElementById('cr-pub-status');
+  const btn = document.getElementById('btn-cr-publish');
+  const topic = document.getElementById('cr-topic').value.trim();
+  const category = document.getElementById('cr-category').value || 'AI & Automation';
+  const aiKey = document.getElementById('cr-ai-key').value.trim();
+  const ghRepo = document.getElementById('cr-gh-repo').value.trim();
+  const ghToken = document.getElementById('cr-gh-token').value.trim();
+  const manualBody = document.getElementById('cr-manual-body').value.trim();
+
+  localStorage.setItem('ks_creator_pub_cfg', JSON.stringify({ aiKey, ghRepo, ghToken }));
+
+  if (!aiKey && (!topic || !manualBody)) {
+    statusEl.textContent = 'Provide either a Free AI Key OR both Title + Article Content.';
+    return;
+  }
+  if (!isLocalServer && (!ghRepo.includes('/') || !ghToken)) {
+    statusEl.textContent = 'Enter GitHub Repo (owner/repo) and GitHub Token to publish live from browser.';
+    return;
+  }
+
+  btn.disabled = true;
+  try {
+    statusEl.textContent = aiKey ? 'Generating 100% original SEO article with AI...' : 'Preparing article...';
+    const art = aiKey
+      ? await generateArticleFromBrowser(aiKey, topic, category)
+      : {
+          title: topic,
+          slug: topic.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+          metaDescription: manualBody.replace(/[#*\n]+/g, ' ').trim().slice(0, 150),
+          summary: manualBody.replace(/[#*\n]+/g, ' ').trim().slice(0, 180),
+          readMinutes: Math.max(3, Math.round(manualBody.split(/\s+/).length / 180)),
+          keywords: [category.toLowerCase(), 'guide', 'workflow'],
+          bodyMarkdown: manualBody,
+        };
+
+    const slug = (art.slug || art.title || 'guide').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-' + Date.now().toString(36).slice(-4);
+    const newPost = {
+      id: 'post_' + Date.now().toString(36),
+      slug,
+      title: art.title || topic,
+      category,
+      metaDescription: art.metaDescription || art.summary || '',
+      keywords: Array.isArray(art.keywords) ? art.keywords : [],
+      author: `${siteConfig.siteName || 'KhanScale Pulse'} Editorial`,
+      publishedAt: new Date().toISOString(),
+      readMinutes: art.readMinutes || 5,
+      coverColor: safeHex(siteConfig.accentColor, '#10e58c'),
+      summary: art.summary || art.metaDescription || '',
+      bodyMarkdown: art.bodyMarkdown || '',
+      faqs: [],
+    };
+
+    posts.unshift(newPost);
+    const baseUrl = (siteConfig.domainUrl || window.location.origin).replace(/\/+$/, '');
+    const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url>\n    <loc>${baseUrl}/</loc>\n    <priority>1.0</priority>\n  </url>\n${posts.map((p) => `  <url>\n    <loc>${baseUrl}/?post=${encodeURIComponent(p.slug)}</loc>\n    <priority>0.8</priority>\n  </url>`).join('\n')}\n</urlset>\n`;
+
+    if (isLocalServer) {
+      await saveSiteFile('data/posts.json', posts);
+      await saveSiteFile('sitemap.xml', sitemapXml);
+    }
+    if (ghRepo.includes('/') && ghToken) {
+      statusEl.textContent = 'Pushing article & sitemap.xml live to GitHub (Cloudflare will auto-deploy)...';
+      await pushGithubFileDirect(ghRepo, ghToken, 'website/data/posts.json', JSON.stringify(posts, null, 2), `feat: publish article "${newPost.title}"`);
+      await pushGithubFileDirect(ghRepo, ghToken, 'website/sitemap.xml', sitemapXml, 'chore: update sitemap.xml');
+    }
+
+    renderHomeFeed();
+    document.getElementById('cr-topic').value = '';
+    document.getElementById('cr-manual-body').value = '';
+    statusEl.textContent = `Published "${newPost.title}"! Live on Cloudflare in ~20 seconds.`;
+  } catch (e) {
+    statusEl.textContent = 'Error: ' + (e.message || 'Publish failed');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+function handleHashRoute() {
+  const h = (window.location.hash || '').toLowerCase();
+  if (h === '#creator' || h === '#creator-analytics') {
+    window.navigateTo('analytics');
+    return true;
+  }
+  return false;
+}
+
+window.addEventListener('hashchange', handleHashRoute);
+
 async function initSite() {
   siteConfig = await fetchJsonSafe('./data/site-config.json', {});
   posts = await fetchJsonSafe('./data/posts.json', []);
@@ -565,7 +774,9 @@ async function initSite() {
 
   const params = new URLSearchParams(window.location.search);
   const slug = params.get('post');
-  if (slug && posts.some((p) => p.slug === slug)) {
+  if (handleHashRoute()) {
+    // Opened Creator Console directly via /#creator
+  } else if (slug && posts.some((p) => p.slug === slug)) {
     window.openPost(slug);
   } else {
     recordVisit('/home');

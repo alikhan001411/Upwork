@@ -28,7 +28,6 @@
 
       <nav class="main-nav">
         <button class="nav-link active" data-route="home">Home</button>
-        <button class="nav-link" data-route="analytics">Visitor Locations</button>
         <button class="nav-link" data-route="about">About</button>
         <button class="nav-link" data-route="contact">Contact</button>
       </nav>
@@ -67,9 +66,9 @@
           </div>
 
           <div class="side-card">
-            <h3>Live Reader Reach</h3>
-            <div id="sidebar-stats" class="mini-stats"></div>
-            <button class="btn-outline full-w" onclick="navigateTo('analytics')">View Locations &amp; Analytics</button>
+            <h3>Explore Topics</h3>
+            <p class="muted" style="font-size:0.86rem;margin-top:0">Curated guides built for practical, real-world execution.</p>
+            <div id="sidebar-topics" class="cat-bar" style="margin-bottom:0"></div>
           </div>
 
           <div id="ad-slot-sidebar" class="ad-slot hidden"></div>
@@ -85,26 +84,77 @@
       <section id="comments-section" class="comments-box"></section>
     </section>
 
-    <!-- VISITOR & LOCATION ANALYTICS PAGE -->
+    <!-- CREATOR-ONLY DASHBOARD (Hidden from public navigation — open /#creator) -->
     <section id="view-analytics" class="page-view">
-      <div class="page-head">
-        <h1>Website Traffic &amp; Visitor Locations</h1>
-        <p class="muted">Real-time view counts, visitor countries &amp; cities, traffic sources, and top-performing articles.</p>
-      </div>
-      <div id="analytics-kpis" class="kpi-grid"></div>
-      <div class="analytics-panels">
-        <div class="side-card">
-          <h3>Visitors by Country</h3>
-          <div id="countries-list" class="bar-list"></div>
+      <div class="page-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+        <div>
+          <h1>Creator Console &amp; Private Analytics</h1>
+          <p class="muted">Hidden from public visitors. View visitor traffic &amp; publish articles directly to GitHub.</p>
         </div>
-        <div class="side-card">
-          <h3>Top Cities &amp; Sources</h3>
-          <div id="cities-sources-list" class="bar-list"></div>
+        <button class="btn-outline" onclick="navigateTo('home')">&larr; Public Site</button>
+      </div>
+
+      <div id="creator-lock-card" class="side-card hidden" style="margin-bottom:16px">
+        <h3>Creator Verification</h3>
+        <p class="muted">Enter your Creator PIN (saved in this browser) or your GitHub Token to unlock private traffic stats &amp; mobile publishing.</p>
+        <div class="stack-form">
+          <input id="cr-unlock-input" type="password" placeholder="Set or enter Creator PIN..." />
+          <button id="btn-cr-unlock" type="button" class="btn-accent" style="width:auto;align-self:flex-start">Unlock Creator Console</button>
         </div>
       </div>
-      <div class="side-card" style="margin-top:16px">
-        <h3>Recent Visitor Activity</h3>
-        <div id="recent-visits-list" class="visits-table"></div>
+
+      <div id="creator-unlocked-area">
+        <div id="analytics-kpis" class="kpi-grid"></div>
+        <div class="analytics-panels">
+          <div class="side-card">
+            <h3>Visitors by Country</h3>
+            <div id="countries-list" class="bar-list"></div>
+          </div>
+          <div class="side-card">
+            <h3>Top Cities &amp; Sources</h3>
+            <div id="cities-sources-list" class="bar-list"></div>
+          </div>
+        </div>
+        <div class="side-card" style="margin-top:16px">
+          <h3>Recent Visitor Activity</h3>
+          <div id="recent-visits-list" class="visits-table"></div>
+        </div>
+
+        <div class="side-card" style="margin-top:16px">
+          <h3>Quick Article Publisher (Mobile &amp; Browser)</h3>
+          <p class="muted">Write or auto-generate an original SEO article and push it live to GitHub (saved only in your browser).</p>
+          <form id="creator-publish-form" class="stack-form">
+            <label>Article Topic (or leave blank for AI trending pick)</label>
+            <input id="cr-topic" type="text" placeholder="e.g. Best Free AI Workflow Tools for Freelancers" />
+            <div class="contact-grid">
+              <div>
+                <label>Category</label>
+                <select id="cr-category" style="width:100%;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text)"></select>
+              </div>
+              <div>
+                <label>Free AI Key (Groq or Gemini — Optional)</label>
+                <input id="cr-ai-key" type="password" placeholder="gsk_... or AIza..." />
+              </div>
+            </div>
+            <div class="contact-grid">
+              <div>
+                <label>GitHub Repo (owner/repo)</label>
+                <input id="cr-gh-repo" type="text" placeholder="alikhan001411/Upwork" />
+              </div>
+              <div>
+                <label>GitHub Personal Access Token</label>
+                <input id="cr-gh-token" type="password" placeholder="github_pat_..." />
+              </div>
+            </div>
+            <label>Manual Article Content (only needed if AI Key is blank)</label>
+            <textarea id="cr-manual-body" rows="4" placeholder="## Heading&#10;Write your guide here if publishing without an AI key..."></textarea>
+            <div style="display:flex;gap:10px;flex-wrap:wrap">
+              <button type="submit" class="btn-accent" id="btn-cr-publish">Generate &amp; Publish Live</button>
+              <button type="button" class="btn-outline" id="btn-cr-lock">Lock Console</button>
+            </div>
+            <div id="cr-pub-status" class="mini-note"></div>
+          </form>
+        </div>
       </div>
     </section>
 
