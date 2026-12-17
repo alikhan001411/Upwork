@@ -27,8 +27,32 @@ function safeHex(col, fallback = '#0f766e') {
   return /^#[0-9a-fA-F]{3,8}$/.test(clean) ? clean : fallback;
 }
 
+function sanitizeUrl(rawUrl) {
+  const clean = String(rawUrl || '').trim();
+  if (/^https?:\/\/[^\s"'<>]+$/i.test(clean)) return clean;
+  if (/^\/[a-zA-Z0-9\-_/.?=&%#]*$/.test(clean)) return clean;
+  return '';
+}
+
+function getCoverImagePath(post) {
+  const custom = sanitizeUrl(post?.coverImage);
+  if (custom) return custom;
+  const prefix = SITE_ROOT === '/site/' ? '/site/' : '/';
+  const cat = String(post?.category || '').toLowerCase();
+  if (cat.includes('business')) return `${prefix}assets/cover-online-business.jpg`;
+  if (cat.includes('tech')) return `${prefix}assets/cover-tech-guides.jpg`;
+  if (cat.includes('productiv')) return `${prefix}assets/cover-productivity.jpg`;
+  return `${prefix}assets/cover-ai-automation.jpg`;
+}
+
 function formatInline(s) {
   return s
+    .replace(/\[([^\]]+)\]\(((?:https?:\/\/|\/)[^\s)]+)\)/g, (_, label, url) => {
+      const safe = sanitizeUrl(url);
+      if (!safe) return label;
+      const ext = safe.startsWith('http') ? ' target="_blank" rel="noopener"' : '';
+      return `<a href="${safe}"${ext} style="color:var(--accent);font-weight:600">${label}</a>`;
+    })
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[\s(])\*([^*]+?)\*(?=$|[\s.,;:!?)]|&)/g, '$1<em>$2</em>');
@@ -55,6 +79,39 @@ function renderMarkdownWithToc(md) {
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i];
     const line = raw.trim();
+
+    const wfMatch = line.match(/^\[workflow:\s*(.+)\]$/i);
+    if (wfMatch) {
+      closeList();
+      const steps = wfMatch[1].split(/\s*(?:-&gt;|&rarr;|->)\s*/).map((s) => s.trim()).filter(Boolean);
+      if (steps.length >= 2) {
+        html += `<div class="workflow-diagram"><span class="workflow-diagram-label">Step-by-Step Workflow</span><div class="wf-steps">${steps.map((st, idx) => `${idx > 0 ? '<span class="wf-arrow">&rarr;</span>' : ''}<div class="wf-step"><small>Step ${idx + 1}</small>${formatInline(st)}</div>`).join('')}</div></div>`;
+        continue;
+      }
+    }
+
+    const toolMatch = line.match(/^\[tool:\s*(.+)\]$/i);
+    if (toolMatch) {
+      closeList();
+      const parts = toolMatch[1].split('|').map((s) => s.trim());
+      const tName = parts[0] || 'Recommended Tool';
+      const tTier = parts[1] || 'Free Tier';
+      const tDesc = parts[2] || '';
+      const tUrl = sanitizeUrl(parts[3] || '');
+      const initials = tName.replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || 'AI';
+      html += `<div class="tool-showcase-card"><div class="tool-showcase-left"><span class="tool-badge">${initials}</span><div><div><strong>${formatInline(tName)}</strong><span class="tool-tier">${formatInline(tTier)}</span></div>${tDesc ? `<p class="muted" style="margin:4px 0 0;font-size:0.88rem">${formatInline(tDesc)}</p>` : ''}</div></div>${tUrl ? `<a class="btn-outline" style="text-decoration:none" href="${tUrl}" target="_blank" rel="noopener nofollow">Visit Tool &rarr;</a>` : ''}</div>`;
+      continue;
+    }
+
+    const imgMatch = line.match(/^!\[([^\]]*)\]\(((?:https?:\/\/|\/)[^\s)]+)\)$/);
+    if (imgMatch) {
+      closeList();
+      const imgUrl = sanitizeUrl(imgMatch[2]);
+      if (imgUrl) {
+        html += `<figure class="article-inline-figure"><img src="${imgUrl}" alt="${imgMatch[1]}" loading="lazy" onerror="this.closest('figure').style.display='none'" />${imgMatch[1] ? `<figcaption>${imgMatch[1]}</figcaption>` : ''}</figure>`;
+        continue;
+      }
+    }
 
     if (line.startsWith('|') && line.includes('|', 1) && i + 1 < lines.length && /^\|?\s*:?-{2,}/.test(lines[i + 1].trim())) {
       closeList();
@@ -503,6 +560,7 @@ function renderHomeFeed() {
 
   featHost.innerHTML = `
     <article class="featured-card" onclick="openPost('${escapeHtml(first.slug)}')">
+      <img class="featured-cover-img" src="${escapeHtml(getCoverImagePath(first))}" alt="${escapeHtml(first.title)}" />
       <div class="featured-banner">
         <span class="tag-pill">${escapeHtml(first.category || 'Featured')}</span>
         <h2 style="font-size:1.95rem;margin-bottom:10px"><a href="${escapeHtml(postHref(first.slug))}" onclick="event.preventDefault();openPost('${escapeHtml(first.slug)}')" style="color:inherit;text-decoration:none">${escapeHtml(first.title)}</a></h2>
@@ -518,6 +576,7 @@ function renderHomeFeed() {
   gridHost.innerHTML = rest.map((p) => `
     <article class="post-card" onclick="openPost('${escapeHtml(p.slug)}')">
       <div>
+        <img class="card-thumb-img" src="${escapeHtml(getCoverImagePath(p))}" alt="${escapeHtml(p.title)}" loading="lazy" />
         <span class="tag-pill">${escapeHtml(p.category || 'Guide')}</span>
         <h3><a href="${escapeHtml(postHref(p.slug))}" onclick="event.preventDefault();openPost('${escapeHtml(p.slug)}')" style="color:inherit;text-decoration:none">${escapeHtml(p.title)}</a></h3>
         <p class="muted" style="margin:0">${escapeHtml(p.summary || p.metaDescription || '')}</p>
@@ -746,11 +805,25 @@ window.openPost = async (slug) => {
     </div>
   `;
 
+  const coverRel = getCoverImagePath(post);
+  const ogImgEl = document.querySelector('meta[property="og:image"]');
+  if (ogImgEl) ogImgEl.setAttribute('content', coverRel.startsWith('http') ? coverRel : `${baseUrl}${coverRel}`);
+  const authorBox = `
+    <div class="author-eeat-box">
+      <div class="author-avatar">KP</div>
+      <div>
+        <strong>${escapeHtml(post.author || `${siteConfig.siteName || 'KhanScale Pulse'} Editorial`)}</strong>
+        <span class="muted" style="font-size:0.8rem;margin-left:6px">&bull; Fact-checked &amp; updated ${fmtDate}</span>
+        <p class="muted" style="margin:4px 0 0;font-size:0.86rem">Independent hands-on workflows researched for clarity and real-world use. Questions? Write to <a href="mailto:${escapeHtml(siteConfig.contactEmail || 'aliirehman74@gmail.com')}" style="color:var(--accent)">${escapeHtml(siteConfig.contactEmail || 'aliirehman74@gmail.com')}</a>.</p>
+      </div>
+    </div>`;
+
   const reader = document.getElementById('post-reader');
   reader.innerHTML = `
     <span class="tag-pill">${escapeHtml(post.category || 'Guide')}</span>
     <h1 style="font-size:2.2rem;margin-bottom:10px">${escapeHtml(post.title)}</h1>
     <p class="muted" style="margin-bottom:0">By ${escapeHtml(post.author || 'Editorial Team')} &bull; ${fmtDate} &bull; ${post.readMinutes || 5} min read</p>
+    <figure class="article-hero-figure"><img src="${escapeHtml(coverRel)}" alt="${escapeHtml(post.title)}" /><figcaption>${escapeHtml(post.category || 'Guide')} &bull; Editorial Illustration</figcaption></figure>
     <div class="article-lead-callout">
       <p style="margin:0;font-weight:500">${escapeHtml(post.summary || post.metaDescription || '')}</p>
     </div>
@@ -758,6 +831,7 @@ window.openPost = async (slug) => {
     <div class="article-content">${bodyHtml}</div>
     ${faqsHtml}
     ${post.keywords?.length ? `<div style="margin-top:24px;padding-top:16px;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;gap:6px">${post.keywords.map((k) => `<span class="tag-pill">#${escapeHtml(k)}</span>`).join('')}</div>` : ''}
+    ${authorBox}
     ${shareHtml}
   `;
 
@@ -855,18 +929,55 @@ window.navigateTo = (route) => {
     );
   } else if (route !== 'analytics' && route !== 'post') {
     if (!isLocalServer) window.history.replaceState({}, '', `/${route}`);
-    const label = route.charAt(0).toUpperCase() + route.slice(1);
-    updateMetaHead(
-      `${label} — ${siteConfig.siteName || 'KhanScale Pulse'}`,
-      `Learn more about ${siteConfig.siteName || 'KhanScale Pulse'} (${label}).`,
-      `${baseUrl}/${route}`,
-      'website'
-    );
+    const label = route === 'tools' ? 'Free Freelancer AI Time & Earnings Calculator' : (route.charAt(0).toUpperCase() + route.slice(1));
+    const desc = route === 'tools'
+      ? 'Free interactive calculator to estimate weekly hours saved and extra income recovered with AI workflow automation.'
+      : `Learn more about ${siteConfig.siteName || 'KhanScale Pulse'} (${label}).`;
+    updateMetaHead(`${label} — ${siteConfig.siteName || 'KhanScale Pulse'}`, desc, `${baseUrl}/${route}`, 'website');
   }
   showView(route);
   if (route === 'analytics') updateCreatorLockUi();
+  else if (route === 'tools') updateToolsCalculator();
   else if (route !== 'post') recordVisit(`/${route}`);
 };
+
+function updateToolsCalculator() {
+  const callsEl = document.getElementById('calc-calls');
+  const adminEl = document.getElementById('calc-admin-hrs');
+  const rateEl = document.getElementById('calc-rate');
+  const pctEl = document.getElementById('calc-auto-pct');
+  const pctLbl = document.getElementById('calc-pct-label');
+  const resHost = document.getElementById('calc-results');
+  const recHost = document.getElementById('calc-recommendation');
+  if (!callsEl || !adminEl || !rateEl || !pctEl || !resHost) return;
+
+  const calls = Math.max(0, Number(callsEl.value) || 0);
+  const adminHrs = Math.max(0, Number(adminEl.value) || 0);
+  const rate = Math.max(1, Number(rateEl.value) || 25);
+  const pct = Math.min(85, Math.max(20, Number(pctEl.value) || 65));
+  if (pctLbl) pctLbl.textContent = `${pct}%`;
+
+  const noteHours = calls * 0.45;
+  const savedPerWeek = Number(((noteHours + adminHrs) * (pct / 100)).toFixed(1));
+  const savedPerMonth = Math.round(savedPerWeek * 4.3);
+  const monthlyValue = Math.round(savedPerMonth * rate);
+  const yearlyValue = monthlyValue * 12;
+
+  resHost.innerHTML = `
+    <div class="stat-tile"><strong>${savedPerWeek} hrs</strong><span class="muted">Saved / Week</span></div>
+    <div class="stat-tile"><strong>${savedPerMonth} hrs</strong><span class="muted">Saved / Month</span></div>
+    <div class="stat-tile"><strong>$${monthlyValue.toLocaleString()}</strong><span class="muted">Monthly Value Recovered</span></div>
+    <div class="stat-tile"><strong>$${yearlyValue.toLocaleString()}</strong><span class="muted">Yearly Capacity Value</span></div>
+  `;
+  if (recHost) {
+    const firstPost = posts[0];
+    recHost.innerHTML = `<strong>Recommended Next Step:</strong> Reclaiming <strong>${savedPerMonth} hours/month</strong> equals over <strong>${Math.round(savedPerMonth / 8)} full workdays</strong> every month.${firstPost ? ` Read our guide <a href="${escapeHtml(postHref(firstPost.slug))}" onclick="event.preventDefault();openPost('${escapeHtml(firstPost.slug)}')" style="color:var(--accent);font-weight:700">${escapeHtml(firstPost.title)}</a> to automate this workflow for free.` : ''}`;
+  }
+}
+
+['calc-calls', 'calc-admin-hrs', 'calc-rate', 'calc-auto-pct'].forEach((id) => {
+  document.getElementById(id)?.addEventListener('input', updateToolsCalculator);
+});
 
 // Event bindings
 document.querySelectorAll('.nav-link').forEach((btn) => btn.addEventListener('click', () => window.navigateTo(btn.dataset.route)));
@@ -988,7 +1099,19 @@ function parseAiJsonObject(raw) {
 
 async function generateArticleFromBrowser(rawKey, topic, category) {
   const aiKey = String(rawKey || '').trim();
-  const prompt = `Write an original, helpful 800-1100 word SEO guide in English.\nCategory: ${category}\nTopic: ${topic || 'High-demand evergreen AI automation workflow for online creators'}\nReturn ONLY valid JSON with keys: title, slug, metaDescription, summary, readMinutes (integer), keywords (array of 4 strings), bodyMarkdown (using ## and ### headings).`;
+  const existingLinks = posts.slice(0, 4).map((p) => `- "${p.title}" -> /post/${p.slug}`).join('\n');
+  const prompt = [
+    'Write an authoritative, practical, 100% original 1000-1350 word SEO guide in English for an international audience.',
+    `Category: ${category}`,
+    `Topic: ${topic || 'Best free AI automation workflow for solo freelancers in 2026'}`,
+    existingLinks ? `Naturally weave 1 relevant internal markdown link to one of these existing guides on our site:\n${existingLinks}` : '',
+    'Formatting rules for bodyMarkdown:',
+    '- Use clear ## headings and ### subheadings.',
+    '- Include ONE workflow diagram block line formatted exactly as: [workflow: Step 1 -> Step 2 -> Step 3 -> Step 4]',
+    '- Include TWO visual tool/product showcase lines formatted exactly as: [tool: Tool Name | Free Tier | 1-sentence what it solves | https://official-site.com]',
+    '- Include ONE clean Markdown comparison table (| Column | Column | Column |).',
+    'Return ONLY valid JSON with keys: title, slug, metaDescription (145-158 chars), summary (2 clear sentences), readMinutes (integer 5-8), keywords (array of 5 long-tail search keywords), faqs (array of 4 objects with keys "q" and "a"), bodyMarkdown.',
+  ].filter(Boolean).join('\n');
 
   if (aiKey.startsWith('AIza')) {
     let candidates = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-2.5-flash'];
@@ -1141,31 +1264,87 @@ document.getElementById('btn-cr-lock')?.addEventListener('click', () => {
   updateCreatorLockUi();
 });
 
-document.getElementById('creator-publish-form')?.addEventListener('submit', async (ev) => {
-  ev.preventDefault();
+async function fetchLiveTrendsForCreator() {
+  if (!isLocalServer) {
+    try {
+      const r = await fetch('/api/creator/trends?t=' + Date.now());
+      if (r.ok) {
+        const j = await r.json();
+        if (Array.isArray(j.trends) && j.trends.length) return j.trends;
+      }
+    } catch { /* fallback below */ }
+  } else {
+    try {
+      const r = await fetch('/api/proxy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: 'https://dev.to/api/articles?top=1&per_page=8', method: 'GET' }),
+      });
+      if (r.ok) {
+        const arr = await r.json();
+        if (Array.isArray(arr) && arr.length) {
+          return arr.slice(0, 6).map((a) => ({
+            source: 'Dev.to Top',
+            topic: a.title,
+            category: 'AI & Automation',
+            score: 8,
+          }));
+        }
+      }
+    } catch { /* fallback */ }
+  }
+  return [
+    { source: 'High-Intent Search', topic: 'Best Free AI Invoice and Proposal Generators for Freelancers', category: 'Online Business', score: 9 },
+    { source: 'High-Intent Search', topic: 'How Small Agencies Automate Client Onboarding with Free Zapier Alternatives', category: 'AI & Automation', score: 9 },
+    { source: 'High-Intent Search', topic: 'Free AI Research Assistants Compared for Faster Fact-Checked Writing', category: 'Productivity', score: 8 },
+    { source: 'High-Intent Search', topic: 'Zero-Cost Email Newsletter Automation Stack for Solo Creators', category: 'Online Business', score: 8 },
+  ];
+}
+
+async function pingSearchEnginesNow(newPostSlug = '') {
+  if (isLocalServer) return null;
+  try {
+    const baseUrl = (siteConfig.domainUrl || window.location.origin).replace(/\/+$/, '');
+    const urls = newPostSlug
+      ? [`${baseUrl}/`, `${baseUrl}/tools`, `${baseUrl}/post/${encodeURIComponent(newPostSlug)}`]
+      : [];
+    const r = await fetch('/api/creator/ping-seo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ urls }),
+    });
+    if (r.ok) return await r.json();
+  } catch { /* ignore */ }
+  return null;
+}
+
+async function runPublishArticlePipeline({ forcedTopic = '', forcedCategory = '' } = {}) {
   const statusEl = document.getElementById('cr-pub-status');
   const btn = document.getElementById('btn-cr-publish');
-  const topic = document.getElementById('cr-topic').value.trim();
-  const category = document.getElementById('cr-category').value || 'AI & Automation';
+  const oneClickBtn = document.getElementById('btn-cr-oneclick-trend');
+  const topic = forcedTopic || document.getElementById('cr-topic').value.trim();
+  const category = forcedCategory || document.getElementById('cr-category').value || 'AI & Automation';
   const aiKey = document.getElementById('cr-ai-key').value.trim();
   const ghRepo = document.getElementById('cr-gh-repo').value.trim();
   const ghToken = document.getElementById('cr-gh-token').value.trim();
+  const imageUrl = (document.getElementById('cr-image-url')?.value || '').trim();
   const manualBody = document.getElementById('cr-manual-body').value.trim();
 
   localStorage.setItem('ks_creator_pub_cfg', JSON.stringify({ aiKey, ghRepo, ghToken }));
 
   if (!aiKey && (!topic || !manualBody)) {
-    statusEl.textContent = 'Provide either a Free AI Key OR both Title + Article Content.';
+    statusEl.textContent = 'Enter your Free AI Key once above (Groq / Gemini / OpenRouter), then tap 1-Click Publish!';
     return;
   }
   if (!isLocalServer && (!ghRepo.includes('/') || !ghToken)) {
-    statusEl.textContent = 'Enter GitHub Repo (owner/repo) and GitHub Token to publish live from browser.';
+    statusEl.textContent = 'Enter GitHub Repo (owner/repo) and GitHub Token once above so it can publish live.';
     return;
   }
 
-  btn.disabled = true;
+  if (btn) btn.disabled = true;
+  if (oneClickBtn) oneClickBtn.disabled = true;
   try {
-    statusEl.textContent = aiKey ? 'Generating 100% original SEO article with AI...' : 'Preparing article...';
+    statusEl.textContent = aiKey ? `Writing deep SEO guide for "${topic || 'Trending Topic'}"...` : 'Preparing article...';
     const art = aiKey
       ? await generateArticleFromBrowser(aiKey, topic, category)
       : {
@@ -1175,6 +1354,7 @@ document.getElementById('creator-publish-form')?.addEventListener('submit', asyn
           summary: manualBody.replace(/[#*\n]+/g, ' ').trim().slice(0, 180),
           readMinutes: Math.max(3, Math.round(manualBody.split(/\s+/).length / 180)),
           keywords: [category.toLowerCase(), 'guide', 'workflow'],
+          faqs: [],
           bodyMarkdown: manualBody,
         };
 
@@ -1188,16 +1368,17 @@ document.getElementById('creator-publish-form')?.addEventListener('submit', asyn
       keywords: Array.isArray(art.keywords) ? art.keywords : [],
       author: `${siteConfig.siteName || 'KhanScale Pulse'} Editorial`,
       publishedAt: new Date().toISOString(),
-      readMinutes: art.readMinutes || 5,
-      coverColor: safeHex(siteConfig.accentColor, '#10e58c'),
+      readMinutes: art.readMinutes || 6,
+      coverColor: safeHex(siteConfig.accentColor, '#0f766e'),
+      ...(imageUrl ? { coverImage: imageUrl } : {}),
       summary: art.summary || art.metaDescription || '',
       bodyMarkdown: art.bodyMarkdown || '',
-      faqs: [],
+      faqs: Array.isArray(art.faqs) ? art.faqs : [],
     };
 
     posts.unshift(newPost);
     const baseUrl = (siteConfig.domainUrl || window.location.origin).replace(/\/+$/, '');
-    const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url>\n    <loc>${baseUrl}/</loc>\n    <priority>1.0</priority>\n  </url>\n  <url>\n    <loc>${baseUrl}/about</loc>\n    <priority>0.5</priority>\n  </url>\n  <url>\n    <loc>${baseUrl}/contact</loc>\n    <priority>0.5</priority>\n  </url>\n${posts.map((p) => `  <url>\n    <loc>${baseUrl}/post/${encodeURIComponent(p.slug)}</loc>\n    <lastmod>${String(p.publishedAt || new Date().toISOString()).slice(0, 10)}</lastmod>\n    <priority>0.8</priority>\n  </url>`).join('\n')}\n</urlset>\n`;
+    const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url>\n    <loc>${baseUrl}/</loc>\n    <priority>1.0</priority>\n  </url>\n  <url>\n    <loc>${baseUrl}/tools</loc>\n    <priority>0.8</priority>\n  </url>\n  <url>\n    <loc>${baseUrl}/about</loc>\n    <priority>0.5</priority>\n  </url>\n  <url>\n    <loc>${baseUrl}/contact</loc>\n    <priority>0.5</priority>\n  </url>\n${posts.map((p) => `  <url>\n    <loc>${baseUrl}/post/${encodeURIComponent(p.slug)}</loc>\n    <lastmod>${String(p.publishedAt || new Date().toISOString()).slice(0, 10)}</lastmod>\n    <priority>0.8</priority>\n  </url>`).join('\n')}\n</urlset>\n`;
 
     if (isLocalServer) {
       await saveSiteFile('data/posts.json', posts);
@@ -1207,17 +1388,103 @@ document.getElementById('creator-publish-form')?.addEventListener('submit', asyn
       statusEl.textContent = 'Pushing article & sitemap.xml live to GitHub (Cloudflare will auto-deploy)...';
       await pushGithubFileDirect(ghRepo, ghToken, 'website/data/posts.json', JSON.stringify(posts, null, 2), `feat: publish article "${newPost.title}"`);
       await pushGithubFileDirect(ghRepo, ghToken, 'website/sitemap.xml', sitemapXml, 'chore: update sitemap.xml');
+      await pingSearchEnginesNow(newPost.slug);
     }
 
     renderHomeFeed();
     document.getElementById('cr-topic').value = '';
+    if (document.getElementById('cr-image-url')) document.getElementById('cr-image-url').value = '';
     document.getElementById('cr-manual-body').value = '';
-    statusEl.textContent = `Published "${newPost.title}"! Live on Cloudflare in ~20 seconds.`;
+    statusEl.textContent = `Published "${newPost.title}" + notified search engines! Live on Cloudflare in ~20 seconds.`;
   } catch (e) {
     statusEl.textContent = 'Error: ' + (e.message || 'Publish failed');
   } finally {
-    btn.disabled = false;
+    if (btn) btn.disabled = false;
+    if (oneClickBtn) oneClickBtn.disabled = false;
   }
+}
+
+document.getElementById('creator-publish-form')?.addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  await runPublishArticlePipeline();
+});
+
+document.getElementById('btn-cr-scan-trends')?.addEventListener('click', async () => {
+  const chipsHost = document.getElementById('cr-trend-chips');
+  const statusEl = document.getElementById('cr-pub-status');
+  if (chipsHost) chipsHost.innerHTML = '<span class="muted">Scanning Google Trends, Search Intent, Reddit &amp; Dev.to...</span>';
+  const trends = await fetchLiveTrendsForCreator();
+  if (chipsHost) {
+    chipsHost.innerHTML = trends.map((t) => `
+      <button type="button" class="trend-chip" data-topic="${escapeHtml(t.topic)}" data-cat="${escapeHtml(t.category)}">
+        <small>${escapeHtml(t.source)}</small>${escapeHtml(t.topic)}
+      </button>
+    `).join('');
+    chipsHost.querySelectorAll('.trend-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        document.getElementById('cr-topic').value = chip.dataset.topic || '';
+        const catSel = document.getElementById('cr-category');
+        if (catSel && chip.dataset.cat) catSel.value = chip.dataset.cat;
+        if (statusEl) statusEl.textContent = `Selected trending topic (${chip.dataset.cat}). Tap "Generate & Publish Topic Live"!`;
+      });
+    });
+  }
+});
+
+document.getElementById('btn-cr-oneclick-trend')?.addEventListener('click', async () => {
+  const statusEl = document.getElementById('cr-pub-status');
+  const aiKey = document.getElementById('cr-ai-key').value.trim();
+  const ghRepo = document.getElementById('cr-gh-repo').value.trim();
+  const ghToken = document.getElementById('cr-gh-token').value.trim();
+  if (!aiKey) {
+    if (statusEl) statusEl.textContent = 'First paste your Free AI Key above once (Groq / Gemini / OpenRouter).';
+    return;
+  }
+  if (!isLocalServer && (!ghRepo.includes('/') || !ghToken)) {
+    if (statusEl) statusEl.textContent = 'First paste your GitHub Token above once so it can auto-publish.';
+    return;
+  }
+  if (statusEl) statusEl.textContent = 'Finding today\'s #1 un-published rising trend across Google & Tech feeds...';
+  const trends = await fetchLiveTrendsForCreator();
+  const pick = trends[0];
+  document.getElementById('cr-topic').value = pick.topic;
+  const catSel = document.getElementById('cr-category');
+  if (catSel && pick.category) catSel.value = pick.category;
+  await runPublishArticlePipeline({ forcedTopic: pick.topic, forcedCategory: pick.category });
+});
+
+document.getElementById('btn-cr-ping-seo')?.addEventListener('click', async () => {
+  const el = document.getElementById('cr-seo-status');
+  if (el) el.textContent = 'Notifying search engines via IndexNow...';
+  const res = await pingSearchEnginesNow();
+  if (!el) return;
+  el.textContent = res?.ok
+    ? `Success! Submitted ${res.submittedCount} URLs to IndexNow (Bing / DuckDuckGo / Yandex HTTP ${res.indexNowStatus}).`
+    : 'IndexNow ping sent from Edge Worker (also verify once in Google Search Console using the button right next to this).';
+});
+
+document.getElementById('btn-cr-copy-sitemap')?.addEventListener('click', async () => {
+  const el = document.getElementById('cr-seo-status');
+  const baseUrl = (siteConfig.domainUrl || window.location.origin).replace(/\/+$/, '');
+  const smUrl = `${baseUrl}/sitemap.xml`;
+  try {
+    await navigator.clipboard.writeText(smUrl);
+    if (el) el.textContent = `Copied: ${smUrl}`;
+  } catch {
+    if (el) el.textContent = `Your Sitemap URL: ${smUrl}`;
+  }
+});
+
+document.getElementById('btn-cr-prepare-digest')?.addEventListener('click', () => {
+  const out = document.getElementById('cr-digest-output');
+  const el = document.getElementById('cr-seo-status');
+  if (!out) return;
+  const baseUrl = (siteConfig.domainUrl || window.location.origin).replace(/\/+$/, '');
+  const subs = (inbox.subscribers || []).map((s) => (typeof s === 'string' ? s : s.email)).filter(Boolean);
+  const top3 = posts.slice(0, 3).map((p, idx) => `${idx + 1}. ${p.title}\n   Read: ${baseUrl}/post/${p.slug}`).join('\n\n');
+  out.value = `BCC Recipients (${subs.length}): ${subs.join(', ') || '(No subscribers yet)'}\nSubject: This Week on ${siteConfig.siteName || 'KhanScale Pulse'} — New Practical Guides\n\nHi there,\n\nHere are our latest step-by-step guides published this week:\n\n${top3}\n\nTry our Free Freelancer AI Time Calculator: ${baseUrl}/tools\n\n— ${siteConfig.siteName || 'KhanScale Pulse'} Desk (${siteConfig.contactEmail || 'aliirehman74@gmail.com'})`;
+  out.classList.remove('hidden');
+  if (el) el.textContent = `Prepared weekly newsletter digest for ${subs.length} subscriber(s). Copy from the box below!`;
 });
 
 function renderCreatorInbox(cloudStatus = null) {
@@ -1418,7 +1685,7 @@ async function initSite() {
     // Opened Creator Console directly via /#creator
   } else if (slug && posts.some((p) => p.slug === slug)) {
     window.openPost(slug);
-  } else if (['about', 'contact', 'privacy', 'terms', 'disclaimer'].includes(staticRoute)) {
+  } else if (['tools', 'about', 'contact', 'privacy', 'terms', 'disclaimer'].includes(staticRoute)) {
     window.navigateTo(staticRoute);
   } else {
     recordVisit('/home');

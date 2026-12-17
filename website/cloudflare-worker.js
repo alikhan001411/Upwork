@@ -68,8 +68,33 @@ function escapeHtml(str) {
     .replaceAll("'", '&#39;');
 }
 
+const INDEXNOW_KEY = 'khanscale9f4e2a8c1b7d3e6f';
+
+function sanitizeUrlSsr(rawUrl) {
+  const clean = String(rawUrl || '').trim();
+  if (/^https?:\/\/[^\s"'<>]+$/i.test(clean)) return clean;
+  if (/^\/[a-zA-Z0-9\-_/.?=&%#]*$/.test(clean)) return clean;
+  return '';
+}
+
+function getCoverImagePathSsr(post) {
+  const custom = sanitizeUrlSsr(post?.coverImage);
+  if (custom) return custom;
+  const cat = String(post?.category || '').toLowerCase();
+  if (cat.includes('business')) return '/assets/cover-online-business.jpg';
+  if (cat.includes('tech')) return '/assets/cover-tech-guides.jpg';
+  if (cat.includes('productiv')) return '/assets/cover-productivity.jpg';
+  return '/assets/cover-ai-automation.jpg';
+}
+
 function formatInlineSsr(s) {
   return s
+    .replace(/\[([^\]]+)\]\(((?:https?:\/\/|\/)[^\s)]+)\)/g, (_, label, url) => {
+      const safe = sanitizeUrlSsr(url);
+      if (!safe) return label;
+      const ext = safe.startsWith('http') ? ' target="_blank" rel="noopener"' : '';
+      return `<a href="${safe}"${ext} style="color:var(--accent);font-weight:600">${label}</a>`;
+    })
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[\s(])\*([^*]+?)\*(?=$|[\s.,;:!?)]|&)/g, '$1<em>$2</em>');
@@ -95,6 +120,40 @@ function renderMarkdownWithTocSsr(md) {
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
+
+    const wfMatch = line.match(/^\[workflow:\s*(.+)\]$/i);
+    if (wfMatch) {
+      closeList();
+      const steps = wfMatch[1].split(/\s*(?:-&gt;|&rarr;|->)\s*/).map((s) => s.trim()).filter(Boolean);
+      if (steps.length >= 2) {
+        html += `<div class="workflow-diagram"><span class="workflow-diagram-label">Step-by-Step Workflow</span><div class="wf-steps">${steps.map((st, idx) => `${idx > 0 ? '<span class="wf-arrow">&rarr;</span>' : ''}<div class="wf-step"><small>Step ${idx + 1}</small>${formatInlineSsr(st)}</div>`).join('')}</div></div>`;
+        continue;
+      }
+    }
+
+    const toolMatch = line.match(/^\[tool:\s*(.+)\]$/i);
+    if (toolMatch) {
+      closeList();
+      const parts = toolMatch[1].split('|').map((s) => s.trim());
+      const tName = parts[0] || 'Recommended Tool';
+      const tTier = parts[1] || 'Free Tier';
+      const tDesc = parts[2] || '';
+      const tUrl = sanitizeUrlSsr(parts[3] || '');
+      const initials = tName.replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || 'AI';
+      html += `<div class="tool-showcase-card"><div class="tool-showcase-left"><span class="tool-badge">${initials}</span><div><div><strong>${formatInlineSsr(tName)}</strong><span class="tool-tier">${formatInlineSsr(tTier)}</span></div>${tDesc ? `<p class="muted" style="margin:4px 0 0;font-size:0.88rem">${formatInlineSsr(tDesc)}</p>` : ''}</div></div>${tUrl ? `<a class="btn-outline" style="text-decoration:none" href="${tUrl}" target="_blank" rel="noopener nofollow">Visit Tool &rarr;</a>` : ''}</div>`;
+      continue;
+    }
+
+    const imgMatch = line.match(/^!\[([^\]]*)\]\(((?:https?:\/\/|\/)[^\s)]+)\)$/);
+    if (imgMatch) {
+      closeList();
+      const imgUrl = sanitizeUrlSsr(imgMatch[2]);
+      if (imgUrl) {
+        html += `<figure class="article-inline-figure"><img src="${imgUrl}" alt="${imgMatch[1]}" loading="lazy" />${imgMatch[1] ? `<figcaption>${imgMatch[1]}</figcaption>` : ''}</figure>`;
+        continue;
+      }
+    }
+
     if (line.startsWith('|') && line.includes('|', 1) && i + 1 < lines.length && /^\|?\s*:?-{2,}/.test(lines[i + 1].trim())) {
       closeList();
       const headers = parseTableCellsSsr(line);
@@ -147,6 +206,7 @@ function renderMarkdownWithTocSsr(md) {
 function buildDynamicSitemapXml(posts, baseUrl) {
   const staticUrls = [
     { loc: `${baseUrl}/`, priority: '1.0' },
+    { loc: `${baseUrl}/tools`, priority: '0.8' },
     { loc: `${baseUrl}/about`, priority: '0.5' },
     { loc: `${baseUrl}/contact`, priority: '0.5' },
   ];
@@ -197,6 +257,7 @@ async function renderSeoHtmlResponse(env, url, routeInfo) {
   let pageDesc = 'Practical AI workflows, digital business guides, and original tech tutorials.';
   let canonicalUrl = `${baseUrl}/`;
   let ogType = 'website';
+  let ogImage = `${baseUrl}/assets/cover-ai-automation.jpg`;
   let jsonLdNodes = [];
   let status = 200;
 
@@ -210,6 +271,8 @@ async function renderSeoHtmlResponse(env, url, routeInfo) {
       pageTitle = `${post.title} — ${siteName}`;
       pageDesc = post.metaDescription || post.summary || pageDesc;
       ogType = 'article';
+      const coverRel = getCoverImagePathSsr(post);
+      ogImage = coverRel.startsWith('http') ? coverRel : `${baseUrl}${coverRel}`;
 
       const { html: bodyHtml, toc } = renderMarkdownWithTocSsr(post.bodyMarkdown);
       const tocHtml = toc.length >= 2
@@ -218,15 +281,27 @@ async function renderSeoHtmlResponse(env, url, routeInfo) {
       const faqsHtml = Array.isArray(post.faqs) && post.faqs.length
         ? `<section class="faq-block"><h2>Frequently Asked Questions</h2>${post.faqs.map((f) => `<div class="faq-item"><strong>${escapeHtml(f.q)}</strong><p style="margin:0" class="muted">${escapeHtml(f.a)}</p></div>`).join('')}</section>`
         : '';
+      const authorBox = `
+        <div class="author-eeat-box">
+          <div class="author-avatar">KP</div>
+          <div>
+            <strong>${escapeHtml(post.author || `${siteName} Editorial`)}</strong>
+            <span class="muted" style="font-size:0.8rem;margin-left:6px">&bull; Reviewed ${escapeHtml(formatDateSsr(post.publishedAt))}</span>
+            <p class="muted" style="margin:4px 0 0;font-size:0.86rem">Independent hands-on workflows researched for practical clarity and zero fluff. Questions? Email <a href="mailto:${escapeHtml(siteCfg.contactEmail || 'aliirehman74@gmail.com')}" style="color:var(--accent)">${escapeHtml(siteCfg.contactEmail || 'aliirehman74@gmail.com')}</a>.</p>
+          </div>
+        </div>`;
+
       const readerInner = `
         <span class="tag-pill">${escapeHtml(post.category || 'Guide')}</span>
         <h1 style="font-size:2.2rem;margin-bottom:10px">${escapeHtml(post.title)}</h1>
         <p class="muted" style="margin-bottom:0">By ${escapeHtml(post.author || 'Editorial Team')} &bull; ${escapeHtml(formatDateSsr(post.publishedAt))} &bull; ${post.readMinutes || 5} min read</p>
+        <figure class="article-hero-figure"><img src="${escapeHtml(coverRel)}" alt="${escapeHtml(post.title)}" /><figcaption>${escapeHtml(post.category || 'Guide')} &bull; Editorial Illustration</figcaption></figure>
         <div class="article-lead-callout"><p style="margin:0;font-weight:500">${escapeHtml(post.summary || post.metaDescription || '')}</p></div>
         ${tocHtml}
         <div class="article-content">${bodyHtml}</div>
         ${faqsHtml}
         ${post.keywords?.length ? `<div style="margin-top:24px;padding-top:16px;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;gap:6px">${post.keywords.map((k) => `<span class="tag-pill">#${escapeHtml(k)}</span>`).join('')}</div>` : ''}
+        ${authorBox}
       `;
 
       const related = [
@@ -250,6 +325,7 @@ async function renderSeoHtmlResponse(env, url, routeInfo) {
         '@type': 'Article',
         headline: post.title,
         description: pageDesc,
+        image: [ogImage],
         articleSection: post.category || 'Guides',
         keywords: Array.isArray(post.keywords) ? post.keywords.join(', ') : '',
         datePublished: post.publishedAt,
@@ -280,10 +356,12 @@ async function renderSeoHtmlResponse(env, url, routeInfo) {
       }
     }
   } else if (routeInfo.type === 'static') {
-    const label = routeInfo.route.charAt(0).toUpperCase() + routeInfo.route.slice(1);
+    const label = routeInfo.route === 'tools' ? 'Free Freelancer AI Time & Earnings Calculator' : (routeInfo.route.charAt(0).toUpperCase() + routeInfo.route.slice(1));
     canonicalUrl = `${baseUrl}/${routeInfo.route}`;
     pageTitle = `${label} — ${siteName}`;
-    pageDesc = `${label} page for ${siteName}: ${tagline}`;
+    pageDesc = routeInfo.route === 'tools'
+      ? 'Free interactive calculator to estimate weekly hours saved and extra income recovered with AI meeting and workflow automation.'
+      : `${label} page for ${siteName}: ${tagline}`;
     html = html
       .replace('<section id="view-home" class="page-view active">', '<section id="view-home" class="page-view">')
       .replace(`id="view-${routeInfo.route}" class="page-view`, `id="view-${routeInfo.route}" class="page-view active`);
@@ -292,8 +370,9 @@ async function renderSeoHtmlResponse(env, url, routeInfo) {
   if (routeInfo.type === 'home' || status === 404) {
     if (Array.isArray(posts) && posts.length) {
       const [first, ...rest] = posts;
-      const featHtml = `<article class="featured-card"><div class="featured-banner"><span class="tag-pill">${escapeHtml(first.category || 'Featured')}</span><h2 style="font-size:1.95rem;margin-bottom:10px"><a href="/post/${encodeURIComponent(first.slug)}" style="color:inherit;text-decoration:none">${escapeHtml(first.title)}</a></h2><p class="featured-meta">By ${escapeHtml(first.author || 'Editorial Team')} &bull; ${escapeHtml(formatDateSsr(first.publishedAt))} &bull; ${first.readMinutes || 5} min read</p></div><div class="featured-body"><p class="muted" style="margin:0;font-size:1rem;line-height:1.65">${escapeHtml(first.summary || first.metaDescription || '')}</p><a href="/post/${encodeURIComponent(first.slug)}" class="read-more-link" style="text-decoration:none">Continue reading &rarr;</a></div></article>`;
-      const gridHtml = rest.map((p) => `<article class="post-card"><div><span class="tag-pill">${escapeHtml(p.category || 'Guide')}</span><h3><a href="/post/${encodeURIComponent(p.slug)}" style="color:inherit;text-decoration:none">${escapeHtml(p.title)}</a></h3><p class="muted" style="margin:0">${escapeHtml(p.summary || p.metaDescription || '')}</p></div><div class="post-card-meta"><span>${escapeHtml(formatDateSsr(p.publishedAt))}</span><span>${p.readMinutes || 5} min read &rarr;</span></div></article>`).join('');
+      const firstImg = getCoverImagePathSsr(first);
+      const featHtml = `<article class="featured-card"><img class="featured-cover-img" src="${escapeHtml(firstImg)}" alt="${escapeHtml(first.title)}" /><div class="featured-banner"><span class="tag-pill">${escapeHtml(first.category || 'Featured')}</span><h2 style="font-size:1.95rem;margin-bottom:10px"><a href="/post/${encodeURIComponent(first.slug)}" style="color:inherit;text-decoration:none">${escapeHtml(first.title)}</a></h2><p class="featured-meta">By ${escapeHtml(first.author || 'Editorial Team')} &bull; ${escapeHtml(formatDateSsr(first.publishedAt))} &bull; ${first.readMinutes || 5} min read</p></div><div class="featured-body"><p class="muted" style="margin:0;font-size:1rem;line-height:1.65">${escapeHtml(first.summary || first.metaDescription || '')}</p><a href="/post/${encodeURIComponent(first.slug)}" class="read-more-link" style="text-decoration:none">Continue reading &rarr;</a></div></article>`;
+      const gridHtml = rest.map((p) => `<article class="post-card"><div><img class="card-thumb-img" src="${escapeHtml(getCoverImagePathSsr(p))}" alt="${escapeHtml(p.title)}" loading="lazy" /><span class="tag-pill">${escapeHtml(p.category || 'Guide')}</span><h3><a href="/post/${encodeURIComponent(p.slug)}" style="color:inherit;text-decoration:none">${escapeHtml(p.title)}</a></h3><p class="muted" style="margin:0">${escapeHtml(p.summary || p.metaDescription || '')}</p></div><div class="post-card-meta"><span>${escapeHtml(formatDateSsr(p.publishedAt))}</span><span>${p.readMinutes || 5} min read &rarr;</span></div></article>`).join('');
       html = html
         .replace('<div id="featured-post"></div>', `<div id="featured-post">${featHtml}</div>`)
         .replace('<div id="posts-grid" class="posts-grid"></div>', `<div id="posts-grid" class="posts-grid">${gridHtml}</div>`);
@@ -319,6 +398,7 @@ async function renderSeoHtmlResponse(env, url, routeInfo) {
     .replace(/<meta property="og:type" content="[^"]*"\s*\/>/, `<meta property="og:type" content="${escapeHtml(ogType)}" />`)
     .replace(/<meta property="og:title" content="[^"]*"\s*\/>/, `<meta property="og:title" content="${escapeHtml(pageTitle)}" />`)
     .replace(/<meta property="og:description" content="[^"]*"\s*\/>/, `<meta property="og:description" content="${escapeHtml(pageDesc)}" />`)
+    .replace(/<meta property="og:image" content="[^"]*"\s*\/>/, `<meta property="og:image" content="${escapeHtml(ogImage)}" />`)
     .replace('<!--SSR_JSON_LD-->', `${ldScripts}\n  <meta property="og:url" content="${escapeHtml(canonicalUrl)}" />`);
 
   return new Response(html, {
@@ -328,6 +408,86 @@ async function renderSeoHtmlResponse(env, url, routeInfo) {
       'Cache-Control': 'public, max-age=120',
     },
   });
+}
+
+function classifyTrendCategory(title) {
+  const t = String(title || '').toLowerCase();
+  if (/shopify|ecommerce|store|adsense|seo|freelance|income|client|invoice|business|marketing|saas/.test(t)) return 'Online Business';
+  if (/time|habit|notion|calendar|meeting|focus|notes|productivity|desk/.test(t)) return 'Productivity';
+  if (/browser|linux|cloudflare|api|code|app|android|github|software|security|cloud/.test(t)) return 'Tech Guides';
+  return 'AI & Automation';
+}
+
+async function fetchLiveTrendingTopics(posts) {
+  const existingTitles = (posts || []).map((p) => String(p.title || '').toLowerCase());
+  const rawSignals = [];
+
+  const withTimeout = (p, ms = 3500) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+
+  await Promise.allSettled([
+    withTimeout(fetch('https://trends.google.com/trending/rss?geo=US', { headers: { 'User-Agent': 'KhanScaleBot/1.0' } })
+      .then((r) => (r.ok ? r.text() : ''))
+      .then((xml) => {
+        const matches = [...xml.matchAll(/<item>[\s\S]*?<title>([^<]+)<\/title>/gi)];
+        matches.slice(0, 6).forEach((m) => rawSignals.push({ source: 'Google Trends US', topic: m[1].replace(/<!\[CDATA\[|\]\]>/g, '').trim(), boost: 3 }));
+      })),
+    withTimeout(fetch('https://suggestqueries.google.com/complete/search?client=firefox&q=' + encodeURIComponent('best free ai tools for '))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (Array.isArray(j?.[1])) j[1].slice(0, 5).forEach((q) => rawSignals.push({ source: 'Google Search Intent', topic: q, boost: 5 }));
+      })),
+    withTimeout(fetch('https://suggestqueries.google.com/complete/search?client=firefox&q=' + encodeURIComponent('how to automate freelance '))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (Array.isArray(j?.[1])) j[1].slice(0, 4).forEach((q) => rawSignals.push({ source: 'Google Search Intent', topic: q, boost: 5 }));
+      })),
+    withTimeout(fetch('https://dev.to/api/articles?top=1&per_page=8', { headers: { 'User-Agent': 'KhanScaleBot/1.0' } })
+      .then((r) => (r.ok ? r.json() : []))
+      .then((arr) => {
+        if (Array.isArray(arr)) arr.slice(0, 6).forEach((a) => { if (a?.title) rawSignals.push({ source: 'Dev.to Top', topic: a.title, boost: 4 }); });
+      })),
+    withTimeout(fetch('https://www.reddit.com/r/artificial/hot.json?limit=6', { headers: { 'User-Agent': 'KhanScaleBot/1.0' } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        (j?.data?.children || []).forEach((c) => {
+          if (c?.data?.title && !c.data.stickied) rawSignals.push({ source: 'Reddit AI', topic: c.data.title, boost: 4 });
+        });
+      })),
+  ]);
+
+  const evergreenBackups = [
+    { source: 'High-Intent Search', topic: 'Best Free AI Invoice and Proposal Generators for Freelancers', boost: 3 },
+    { source: 'High-Intent Search', topic: 'How Small Agencies Automate Client Onboarding with Free Zapier Alternatives', boost: 3 },
+    { source: 'High-Intent Search', topic: 'Free AI Research Assistants Compared for Faster Fact-Checked Writing', boost: 3 },
+    { source: 'High-Intent Search', topic: 'Zero-Cost Email Newsletter Automation Stack for Solo Creators', boost: 3 },
+  ];
+
+  const merged = [...rawSignals, ...evergreenBackups];
+  const seen = new Set();
+  const ranked = [];
+
+  for (const item of merged) {
+    const clean = String(item.topic || '').replace(/\s+/g, ' ').trim();
+    if (!clean || clean.length < 8) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    const alreadyCovered = existingTitles.some((et) => et.includes(key.slice(0, 22)) || key.includes(et.slice(0, 22)));
+    if (alreadyCovered) continue;
+    seen.add(key);
+
+    let score = item.boost || 2;
+    if (/ai|automate|freelanc|free|tool|workflow|seo|business|guide|how to/i.test(clean)) score += 4;
+    if (clean.split(/\s+/).length >= 4) score += 2;
+    ranked.push({
+      source: item.source,
+      topic: clean,
+      category: classifyTrendCategory(clean),
+      score,
+    });
+  }
+
+  ranked.sort((a, b) => b.score - a.score);
+  return ranked.slice(0, 10);
 }
 
 async function generateStrictHumanReply(env, origin, { kind, postSlug, postTitle, authorName, userText }) {
@@ -597,6 +757,43 @@ export default {
       return jsonRes({ reply });
     }
 
+    if (url.pathname === '/api/creator/trends' && request.method === 'GET') {
+      const posts = await loadStaticJson(env, url.origin, '/data/posts.json', []);
+      const trends = await fetchLiveTrendingTopics(posts);
+      return jsonRes({ ok: true, trends });
+    }
+
+    if (url.pathname === '/api/creator/ping-seo' && request.method === 'POST') {
+      const siteCfg = await loadStaticJson(env, url.origin, '/data/site-config.json', {});
+      const posts = await loadStaticJson(env, url.origin, '/data/posts.json', []);
+      const baseUrl = (siteCfg.domainUrl || url.origin).replace(/\/+$/, '');
+      const host = new URL(baseUrl).hostname;
+      const body = await request.json().catch(() => ({}));
+      const urlList = Array.isArray(body.urls) && body.urls.length
+        ? body.urls
+        : [`${baseUrl}/`, `${baseUrl}/tools`, ...posts.slice(0, 20).map((p) => `${baseUrl}/post/${encodeURIComponent(p.slug)}`)];
+
+      let indexNowStatus = 0;
+      try {
+        const res = await fetch('https://api.indexnow.org/indexnow', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json; charset=utf-8' },
+          body: JSON.stringify({
+            host,
+            key: INDEXNOW_KEY,
+            keyLocation: `${baseUrl}/${INDEXNOW_KEY}.txt`,
+            urlList,
+          }),
+        });
+        indexNowStatus = res.status;
+      } catch { /* ignore */ }
+      return jsonRes({ ok: indexNowStatus >= 200 && indexNowStatus < 300, indexNowStatus, submittedCount: urlList.length });
+    }
+
+    if (url.pathname === `/${INDEXNOW_KEY}.txt` && request.method === 'GET') {
+      return new Response(INDEXNOW_KEY, { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    }
+
     if (url.pathname === '/sitemap.xml' && request.method === 'GET') {
       const siteCfg = await loadStaticJson(env, url.origin, '/data/site-config.json', {});
       const posts = await loadStaticJson(env, url.origin, '/data/posts.json', []);
@@ -637,7 +834,7 @@ export default {
       } else if (cleanPath === '/' || cleanPath === '/index.html') {
         const ssr = await renderSeoHtmlResponse(env, url, { type: 'home' });
         if (ssr) return ssr;
-      } else if (['/about', '/contact', '/privacy', '/terms', '/disclaimer'].includes(cleanPath)) {
+      } else if (['/tools', '/about', '/contact', '/privacy', '/terms', '/disclaimer'].includes(cleanPath)) {
         const ssr = await renderSeoHtmlResponse(env, url, { type: 'static', route: cleanPath.slice(1) });
         if (ssr) return ssr;
       }

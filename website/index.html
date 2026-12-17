@@ -10,6 +10,7 @@
   <meta property="og:type" content="website" />
   <meta property="og:title" content="KhanScale Pulse — AI Workflows &amp; Digital Growth" />
   <meta property="og:description" content="Practical AI workflows, digital business guides, and original tech tutorials." />
+  <meta property="og:image" content="https://khanscale-pulse.khanscale-puls.workers.dev/assets/cover-ai-automation.jpg" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="alternate" type="application/rss+xml" title="KhanScale Pulse RSS Feed" href="/rss.xml" />
   <!--SSR_JSON_LD-->
@@ -37,6 +38,7 @@
 
       <nav class="main-nav">
         <button class="nav-link active" data-route="home">Home</button>
+        <button class="nav-link" data-route="tools">Free Tools</button>
         <button class="nav-link" data-route="about">About</button>
         <button class="nav-link" data-route="contact">Contact</button>
       </nav>
@@ -172,10 +174,30 @@
         </div>
 
         <div class="side-card" style="margin-top:16px">
-          <h3>Quick Article Publisher (Mobile &amp; Browser)</h3>
-          <p class="muted">Write or auto-generate an original SEO article and push it live to GitHub (saved only in your browser).</p>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:8px">
+            <div>
+              <h3 style="margin:0">Quick Article Publisher &amp; 1-Click Live Trends</h3>
+              <p class="muted" style="margin:4px 0 0;font-size:0.86rem">Save your AI key + GitHub Token once below, then tap <strong>1-Click Trending Auto-Publish</strong> anytime — no manual Google searching needed.</p>
+            </div>
+          </div>
           <form id="creator-publish-form" class="stack-form">
-            <label>Article Topic (or leave blank for AI trending pick)</label>
+            <div class="contact-grid">
+              <div>
+                <label>Free AI Key (Groq, Gemini, OpenRouter or Cerebras)</label>
+                <input id="cr-ai-key" type="password" placeholder="gsk_... or AIza... or sk-or-..." />
+              </div>
+              <div>
+                <label>GitHub Personal Access Token</label>
+                <input id="cr-gh-token" type="password" placeholder="github_pat_..." />
+              </div>
+            </div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2)">
+              <button type="button" class="btn-accent" id="btn-cr-oneclick-trend">1-Click Find Today's Trend &amp; Publish Live</button>
+              <button type="button" class="btn-outline" id="btn-cr-scan-trends">Show Today's Live Trends</button>
+            </div>
+            <div id="cr-trend-chips" class="trend-chips-wrap"></div>
+
+            <label>Article Topic (auto-filled by Trends above, or type your own)</label>
             <input id="cr-topic" type="text" placeholder="e.g. Best Free AI Workflow Tools for Freelancers" />
             <div class="contact-grid">
               <div>
@@ -183,30 +205,65 @@
                 <select id="cr-category" style="width:100%;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text)"></select>
               </div>
               <div>
-                <label>Free AI Key (Groq, Gemini, OpenRouter or Cerebras)</label>
-                <input id="cr-ai-key" type="password" placeholder="gsk_... or AIza... or sk-or-..." />
-              </div>
-            </div>
-            <div class="contact-grid">
-              <div>
                 <label>GitHub Repo (owner/repo)</label>
                 <input id="cr-gh-repo" type="text" placeholder="alikhan001411/Upwork" />
               </div>
-              <div>
-                <label>GitHub Personal Access Token</label>
-                <input id="cr-gh-token" type="password" placeholder="github_pat_..." />
-              </div>
             </div>
+            <label>Optional Product/Hero Image URL (leave blank for automatic editorial illustration + tool diagrams)</label>
+            <input id="cr-image-url" type="url" placeholder="https://... (optional)" />
             <label>Manual Article Content (only needed if AI Key is blank)</label>
             <textarea id="cr-manual-body" rows="4" placeholder="## Heading&#10;Write your guide here if publishing without an AI key..."></textarea>
             <div style="display:flex;gap:10px;flex-wrap:wrap">
-              <button type="submit" class="btn-accent" id="btn-cr-publish">Generate &amp; Publish Live</button>
+              <button type="submit" class="btn-accent" id="btn-cr-publish">Generate &amp; Publish Topic Live</button>
               <button type="button" class="btn-outline" id="btn-cr-lock">Lock Console</button>
             </div>
             <div id="cr-pub-status" class="mini-note"></div>
           </form>
         </div>
+
+        <div class="side-card" style="margin-top:16px">
+          <h3 style="margin-bottom:6px">Search Engine Indexing &amp; Subscriber Digest</h3>
+          <p class="muted" style="font-size:0.86rem;margin:0 0 12px">Notify Bing/DuckDuckGo/Yandex instantly when you publish, copy your Sitemap for Google Search Console, or generate this week's subscriber newsletter.</p>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button type="button" class="btn-accent" id="btn-cr-ping-seo">Ping Search Engines (IndexNow)</button>
+            <button type="button" class="btn-outline" id="btn-cr-copy-sitemap">Copy Sitemap URL</button>
+            <a class="btn-outline" style="text-decoration:none" href="https://search.google.com/search-console" target="_blank" rel="noopener">Open Google Search Console &rarr;</a>
+            <button type="button" class="btn-outline" id="btn-cr-prepare-digest">Prepare Subscriber Newsletter</button>
+          </div>
+          <div id="cr-seo-status" class="mini-note" style="margin-top:8px"></div>
+          <textarea id="cr-digest-output" class="hidden" rows="6" style="margin-top:10px" readonly></textarea>
+        </div>
       </div>
+    </section>
+
+    <!-- FREE INTERACTIVE TOOLS PAGE (Traffic & Backlink Magnet) -->
+    <section id="view-tools" class="page-view legal-page">
+      <span class="tag-pill">Free Calculator</span>
+      <h1>Freelancer AI Time-Saved &amp; Earnings Calculator</h1>
+      <p class="muted">Estimate how many billable hours and extra revenue you recover every month by automating meeting notes, client follow-ups, and recurring admin tasks.</p>
+
+      <div class="tools-calc-grid">
+        <div class="stack-form">
+          <label for="calc-calls">Client calls &amp; meetings per week</label>
+          <input id="calc-calls" type="number" min="1" max="60" value="6" />
+        </div>
+        <div class="stack-form">
+          <label for="calc-admin-hrs">Manual admin / notes hours per week</label>
+          <input id="calc-admin-hrs" type="number" min="1" max="50" value="10" />
+        </div>
+        <div class="stack-form">
+          <label for="calc-rate">Your hourly rate (USD)</label>
+          <input id="calc-rate" type="number" min="5" max="1000" value="25" />
+        </div>
+        <div class="stack-form">
+          <label for="calc-auto-pct">Workflow automation level (%)</label>
+          <input id="calc-auto-pct" type="range" min="20" max="85" value="65" />
+          <small class="muted">Estimated tasks automated: <strong id="calc-pct-label">65%</strong></small>
+        </div>
+      </div>
+
+      <div id="calc-results" class="calc-kpi-grid"></div>
+      <div id="calc-recommendation" class="article-lead-callout" style="margin-top:18px"></div>
     </section>
 
     <!-- ABOUT PAGE (AdSense Required) -->
@@ -283,6 +340,7 @@
         <div>
           <h4 class="footer-col-title">Publication &amp; Legal</h4>
           <div class="footer-col-links">
+            <button class="foot-link" onclick="navigateTo('tools')">Free AI Calculator</button>
             <button class="foot-link" onclick="navigateTo('about')">About Us</button>
             <button class="foot-link" onclick="navigateTo('contact')">Contact Desk</button>
             <button class="foot-link" onclick="navigateTo('privacy')">Privacy Policy</button>

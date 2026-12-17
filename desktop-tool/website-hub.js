@@ -86,6 +86,7 @@
     const prefix = base && base.startsWith('http') ? base : '.';
     const urls = [
       `  <url>\n    <loc>${prefix}/</loc>\n    <priority>1.0</priority>\n  </url>`,
+      `  <url>\n    <loc>${prefix}/tools</loc>\n    <priority>0.8</priority>\n  </url>`,
       `  <url>\n    <loc>${prefix}/about</loc>\n    <priority>0.5</priority>\n  </url>`,
       `  <url>\n    <loc>${prefix}/contact</loc>\n    <priority>0.5</priority>\n  </url>`,
       ...postsList.map((p) => `  <url>\n    <loc>${prefix}/post/${encodeURIComponent(p.slug)}</loc>\n    <lastmod>${String(p.publishedAt || new Date().toISOString()).slice(0, 10)}</lastmod>\n    <priority>0.8</priority>\n  </url>`),
@@ -303,9 +304,10 @@
 
     const signalsText = liveSignals.slice(0, 10).map((s) => `- [${s.source}] ${s.topic}`).join('\n');
     const existingTitles = webPosts.slice(0, 8).map((p) => p.title).join(' | ');
+    const existingLinks = webPosts.slice(0, 5).map((p) => `- "${p.title}" -> /post/${p.slug}`).join('\n');
 
     const article = await callAiJson(
-      `Today: ${new Date().toDateString()}.\nPreferred Category: ${category}.\nUser Topic (blank means pick best evergreen/trending angle from Live Signals for high Google AdSense RPM): "${rawTopic}"\n\nLive Multi-Platform Signals:\n${signalsText}\n\nGoogle Search Autocomplete Keywords:\n${googleSuggestions.join(', ')}\n\nAlready Published (DO NOT duplicate): ${existingTitles}\n\nWrite a 100% original, deeply helpful, non-copyrighted, human-sounding 900-1300 word SEO guide in clean Markdown (##, ###, bullet points, practical examples, FAQs). Slug must be lowercase hyphenated URL-safe. Include 4-6 long-tail SEO keywords.`,
+      `Today: ${new Date().toDateString()}.\nPreferred Category: ${category}.\nUser Topic (blank means pick best evergreen/trending angle from Live Signals for high Google AdSense RPM): "${rawTopic}"\n\nLive Multi-Platform Signals:\n${signalsText}\n\nGoogle Search Autocomplete Keywords:\n${googleSuggestions.join(', ')}\n\nExisting Internal Links to weave 1 relevant link naturally:\n${existingLinks || 'None yet'}\n\nAlready Published (DO NOT duplicate): ${existingTitles}\n\nWrite a 100% original, deeply helpful, non-copyrighted, human-sounding 1000-1350 word SEO guide in clean Markdown (##, ###, bullet points, comparison table, 1 [workflow: Step 1 -> Step 2 -> Step 3 -> Step 4] block, 2 [tool: Name | Free Tier | Key Benefit | https://...] cards, practical examples, 4 FAQs). Slug must be lowercase hyphenated URL-safe. Include 4-6 long-tail SEO keywords.`,
       'You are an Elite Google SEO Editor & AdSense Content Strategist. Never copy or paraphrase existing news sites verbatim; synthesize an original practical tutorial.',
       WEB_SCHEMAS.seoArticle,
       'Writing original SEO article'
