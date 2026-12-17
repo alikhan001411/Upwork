@@ -574,40 +574,125 @@ function hydrateCreatorPublisherForm() {
   } catch { /* ignore */ }
 }
 
-async function generateArticleFromBrowser(aiKey, topic, category) {
+function parseAiJsonObject(raw) {
+  const cleaned = String(raw || '').replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start !== -1 && end > start) {
+      return JSON.parse(cleaned.slice(start, end + 1));
+    }
+    throw new Error('AI returned unexpected format. Please try again.');
+  }
+}
+
+async function generateArticleFromBrowser(rawKey, topic, category) {
+  const aiKey = String(rawKey || '').trim();
   const prompt = `Write an original, helpful 800-1100 word SEO guide in English.\nCategory: ${category}\nTopic: ${topic || 'High-demand evergreen AI automation workflow for online creators'}\nReturn ONLY valid JSON with keys: title, slug, metaDescription, summary, readMinutes (integer), keywords (array of 4 strings), bodyMarkdown (using ## and ### headings).`;
-  let raw = '';
+
   if (aiKey.startsWith('AIza')) {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(aiKey)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { responseMimeType: 'application/json' },
-      }),
-    });
-    if (!res.ok) throw new Error('Gemini API error (' + res.status + '). Check your key.');
-    const j = await res.json();
-    raw = j?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    let candidates = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-2.5-flash'];
+    try {
+      const mRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(aiKey)}`);
+      if (mRes.ok) {
+        const mJson = await mRes.json();
+        const live = (mJson.models || [])
+          .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent') && !/embed|imagen|veo|tts|audio/i.test(m.name || ''))
+          .map((m) => String(m.name).replace(/^models\//, ''))
+          .filter(Boolean);
+        if (live.length) candidates = [...new Set([...live.filter((n) => /flash|hydrogen|gemini/i.test(n)), ...candidates])];
+      }
+    } catch { /* fallback to defaults */ }
+
+    let lastErr = 'Gemini API error';
+    for (const model of candidates.slice(0, 6)) {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(aiKey)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: { responseMimeType: 'application/json' },
+        }),
+      });
+      if (res.ok) {
+        const j = await res.json();
+        const txt = j?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        if (txt) return parseAiJsonObject(txt);
+      } else {
+        const errJ = await res.json().catch(() => ({}));
+        lastErr = `Gemini (${res.status}): ${errJ?.error?.message || model}`;
+        if (res.status === 401 || res.status === 403) throw new Error(lastErr);
+      }
+    }
+    throw new Error(lastErr);
+  }
+
+  let providerName = 'Groq';
+  let endpoint = 'https://api.groq.com/openai/v1/chat/completions';
+  let models = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3-32b', 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
+  if (aiKey.startsWith('sk-or-')) {
+    providerName = 'OpenRouter';
+    endpoint = 'https://openrouter.ai/api/v1/chat/completions';
+    models = ['openrouter/free', 'google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-lightning:free'];
+  } else if (aiKey.startsWith('csk-')) {
+    providerName = 'Cerebras';
+    endpoint = 'https://api.cerebras.ai/v1/chat/completions';
+    models = ['gpt-oss-120b', 'qwen-3-32b', 'llama-3.3-70b'];
+  } else if (aiKey.startsWith('nvapi-')) {
+    providerName = 'NVIDIA NIM';
+    endpoint = 'https://integrate.api.nvidia.com/v1/chat/completions';
+    models = ['nvidia/nemotron-3.5-lightning-30b-a3b', 'meta/llama-3.3-70b-instruct'];
   } else {
-    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aiKey}` },
-      body: JSON.stringify({
-        model: 'llama-3.3-70b-versatile',
+    try {
+      const mRes = await fetch('https://api.groq.com/openai/v1/models', {
+        headers: { Authorization: `Bearer ${aiKey}` },
+      });
+      if (mRes.ok) {
+        const mJson = await mRes.json();
+        const live = (mJson.data || [])
+          .map((m) => m.id)
+          .filter((id) => id && !/whisper|guard|tts|safeguard|prompt-guard|orpheus/i.test(id));
+        if (live.length) {
+          const preferred = models.filter((m) => live.includes(m));
+          models = [...new Set([...preferred, ...live])];
+        }
+      }
+    } catch { /* fallback to defaults */ }
+  }
+
+  let lastErr = `${providerName} API error`;
+  for (const model of models.slice(0, 6)) {
+    for (const useJsonFmt of [true, false]) {
+      const body = {
+        model,
         messages: [
           { role: 'system', content: 'You are an expert SEO editor. Reply ONLY with raw valid JSON.' },
           { role: 'user', content: prompt },
         ],
-        response_format: { type: 'json_object' },
-      }),
-    });
-    if (!res.ok) throw new Error('Groq API error (' + res.status + '). Check your key.');
-    const j = await res.json();
-    raw = j?.choices?.[0]?.message?.content || '';
+        ...(useJsonFmt ? { response_format: { type: 'json_object' } } : {}),
+      };
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aiKey}` },
+        body: JSON.stringify(body),
+      });
+      if (res.ok) {
+        const j = await res.json();
+        const txt = j?.choices?.[0]?.message?.content || '';
+        if (txt) return parseAiJsonObject(txt);
+      } else {
+        const errJ = await res.json().catch(() => ({}));
+        const msg = errJ?.error?.message || errJ?.message || model;
+        lastErr = `${providerName} (${res.status}): ${msg}`;
+        if (res.status === 401 || res.status === 403) throw new Error(lastErr);
+        if (res.status === 400 && useJsonFmt && /response_format|json/i.test(msg)) continue;
+        break;
+      }
+    }
   }
-  const cleanJson = raw.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-  return JSON.parse(cleanJson);
+  throw new Error(lastErr);
 }
 
 async function pushGithubFileDirect(ownerRepo, token, path, textContent, msg) {
