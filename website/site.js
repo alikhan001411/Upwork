@@ -7,6 +7,11 @@ let searchQuery = '';
 let currentPost = null;
 
 const isLocalServer = window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost';
+const SITE_ROOT = window.location.pathname.startsWith('/site/') ? '/site/' : '/';
+
+function postHref(slug) {
+  return isLocalServer ? `${SITE_ROOT}?post=${encodeURIComponent(slug)}` : `/post/${encodeURIComponent(slug)}`;
+}
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -17,39 +22,91 @@ function escapeHtml(str) {
     .replaceAll("'", '&#39;');
 }
 
-function safeHex(col, fallback = '#10e58c') {
+function safeHex(col, fallback = '#0f766e') {
   const clean = String(col || '').trim();
   return /^#[0-9a-fA-F]{3,8}$/.test(clean) ? clean : fallback;
 }
 
-function renderMarkdownSafe(md) {
+function formatInline(s) {
+  return s
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[\s(])\*([^*]+?)\*(?=$|[\s.,;:!?)]|&)/g, '$1<em>$2</em>');
+}
+
+function parseTableCells(row) {
+  return row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+}
+
+function renderMarkdownWithToc(md) {
   const lines = escapeHtml(md || '').split('\n');
   let html = '';
-  let inList = false;
-  for (const raw of lines) {
+  let listTag = '';
+  const toc = [];
+  let secIdx = 0;
+
+  const closeList = () => {
+    if (listTag) {
+      html += `</${listTag}>`;
+      listTag = '';
+    }
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
     const line = raw.trim();
+
+    if (line.startsWith('|') && line.includes('|', 1) && i + 1 < lines.length && /^\|?\s*:?-{2,}/.test(lines[i + 1].trim())) {
+      closeList();
+      const headers = parseTableCells(line);
+      i += 2;
+      const bodyRows = [];
+      while (i < lines.length && lines[i].trim().startsWith('|')) {
+        bodyRows.push(parseTableCells(lines[i]));
+        i++;
+      }
+      i--;
+      html += `<div class="md-table-wrap"><table class="md-table"><thead><tr>${headers.map((h) => `<th>${formatInline(h)}</th>`).join('')}</tr></thead><tbody>${bodyRows.map((r) => `<tr>${headers.map((_, idx) => `<td>${formatInline(r[idx] || '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+      continue;
+    }
+
     if (line.startsWith('### ')) {
-      if (inList) { html += '</ul>'; inList = false; }
-      html += `<h3>${line.slice(4)}</h3>`;
+      closeList();
+      html += `<h3>${formatInline(line.slice(4))}</h3>`;
     } else if (line.startsWith('## ')) {
-      if (inList) { html += '</ul>'; inList = false; }
-      html += `<h2>${line.slice(3)}</h2>`;
+      closeList();
+      secIdx++;
+      const headingRaw = line.slice(3).trim();
+      const id = `sec-${secIdx}`;
+      toc.push({ id, text: headingRaw });
+      html += `<h2 id="${id}">${formatInline(headingRaw)}</h2>`;
+    } else if (/^\d+\.\s+/.test(line)) {
+      if (listTag !== 'ol') {
+        closeList();
+        html += '<ol>';
+        listTag = 'ol';
+      }
+      html += `<li>${formatInline(line.replace(/^\d+\.\s+/, ''))}</li>`;
     } else if (line.startsWith('- ') || line.startsWith('* ')) {
-      if (!inList) { html += '<ul>'; inList = true; }
+      if (listTag !== 'ul') {
+        closeList();
+        html += '<ul>';
+        listTag = 'ul';
+      }
       html += `<li>${formatInline(line.slice(2))}</li>`;
     } else if (!line) {
-      if (inList) { html += '</ul>'; inList = false; }
+      closeList();
     } else {
-      if (inList) { html += '</ul>'; inList = false; }
+      closeList();
       html += `<p>${formatInline(line)}</p>`;
     }
   }
-  if (inList) html += '</ul>';
-  return html;
+  closeList();
+  return { html, toc };
 }
 
-function formatInline(s) {
-  return s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+function renderMarkdownSafe(md) {
+  return renderMarkdownWithToc(md).html;
 }
 
 async function fetchJsonSafe(path, fallback) {
@@ -448,12 +505,12 @@ function renderHomeFeed() {
     <article class="featured-card" onclick="openPost('${escapeHtml(first.slug)}')">
       <div class="featured-banner">
         <span class="tag-pill">${escapeHtml(first.category || 'Featured')}</span>
-        <h2 style="font-size:1.95rem;margin-bottom:10px">${escapeHtml(first.title)}</h2>
+        <h2 style="font-size:1.95rem;margin-bottom:10px"><a href="${escapeHtml(postHref(first.slug))}" onclick="event.preventDefault();openPost('${escapeHtml(first.slug)}')" style="color:inherit;text-decoration:none">${escapeHtml(first.title)}</a></h2>
         <p class="featured-meta">By ${escapeHtml(first.author || 'Editorial Team')} &bull; ${fmtDate(first.publishedAt)} &bull; ${first.readMinutes || 5} min read</p>
       </div>
       <div class="featured-body">
         <p class="muted" style="margin:0;font-size:1rem;line-height:1.65">${escapeHtml(first.summary || first.metaDescription || '')}</p>
-        <span class="read-more-link">Continue reading &rarr;</span>
+        <a href="${escapeHtml(postHref(first.slug))}" onclick="event.preventDefault();openPost('${escapeHtml(first.slug)}')" class="read-more-link" style="text-decoration:none">Continue reading &rarr;</a>
       </div>
     </article>
   `;
@@ -462,7 +519,7 @@ function renderHomeFeed() {
     <article class="post-card" onclick="openPost('${escapeHtml(p.slug)}')">
       <div>
         <span class="tag-pill">${escapeHtml(p.category || 'Guide')}</span>
-        <h3>${escapeHtml(p.title)}</h3>
+        <h3><a href="${escapeHtml(postHref(p.slug))}" onclick="event.preventDefault();openPost('${escapeHtml(p.slug)}')" style="color:inherit;text-decoration:none">${escapeHtml(p.title)}</a></h3>
         <p class="muted" style="margin:0">${escapeHtml(p.summary || p.metaDescription || '')}</p>
       </div>
       <div class="post-card-meta">
@@ -629,16 +686,66 @@ window.setCategory = (cat) => {
   renderSidebarStats();
 };
 
+function updateMetaHead(title, desc, canonicalUrl, ogType = 'website') {
+  document.title = title;
+  const metaDesc = document.querySelector('meta[name="description"]');
+  if (metaDesc) metaDesc.setAttribute('content', desc);
+  const canon = document.querySelector('link[rel="canonical"]');
+  if (canon) canon.setAttribute('href', canonicalUrl);
+  const ogTitle = document.querySelector('meta[property="og:title"]');
+  if (ogTitle) ogTitle.setAttribute('content', title);
+  const ogDesc = document.querySelector('meta[property="og:description"]');
+  if (ogDesc) ogDesc.setAttribute('content', desc);
+  const ogT = document.querySelector('meta[property="og:type"]');
+  if (ogT) ogT.setAttribute('content', ogType);
+}
+
+function updateReadProgress() {
+  const bar = document.getElementById('read-progress');
+  const postView = document.getElementById('view-post');
+  const articleEl = document.getElementById('post-reader');
+  if (!bar || !postView || !postView.classList.contains('active') || !articleEl) {
+    if (bar) bar.style.width = '0%';
+    return;
+  }
+  const rect = articleEl.getBoundingClientRect();
+  const total = Math.max(1, articleEl.offsetHeight - window.innerHeight * 0.65);
+  const scrolled = Math.max(0, -rect.top);
+  const pct = Math.min(100, Math.max(0, Math.round((scrolled / total) * 100)));
+  bar.style.width = `${pct}%`;
+}
+window.addEventListener('scroll', updateReadProgress, { passive: true });
+
 window.openPost = async (slug) => {
   const post = posts.find((p) => p.slug === slug);
   if (!post) return;
   currentPost = post;
-  window.history.replaceState({}, '', `?post=${encodeURIComponent(slug)}`);
-  document.title = `${post.title} — ${siteConfig.siteName || 'KhanScale Pulse'}`;
-  const metaDesc = document.querySelector('meta[name="description"]');
-  if (metaDesc) metaDesc.setAttribute('content', post.metaDescription || post.summary || '');
+  const baseUrl = (siteConfig.domainUrl || window.location.origin).replace(/\/+$/, '');
+  const cleanUrl = `${baseUrl}/post/${encodeURIComponent(slug)}`;
+  window.history.replaceState({}, '', postHref(slug));
+  const fullTitle = `${post.title} — ${siteConfig.siteName || 'KhanScale Pulse'}`;
+  updateMetaHead(fullTitle, post.metaDescription || post.summary || '', cleanUrl, 'article');
 
   const fmtDate = new Date(post.publishedAt || Date.now()).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+  const { html: bodyHtml, toc } = renderMarkdownWithToc(post.bodyMarkdown);
+  const tocHtml = toc.length >= 2
+    ? `<nav class="toc-box" aria-label="Article contents"><strong>In This Guide</strong><ol class="toc-list">${toc.map((t) => `<li><a href="#${t.id}">${t.text}</a></li>`).join('')}</ol></nav>`
+    : '';
+  const faqsHtml = Array.isArray(post.faqs) && post.faqs.length
+    ? `<section class="faq-block"><h2>Frequently Asked Questions</h2>${post.faqs.map((f) => `<div class="faq-item"><strong>${escapeHtml(f.q)}</strong><p style="margin:0" class="muted">${escapeHtml(f.a)}</p></div>`).join('')}</section>`
+    : '';
+  const shareUrlEnc = encodeURIComponent(cleanUrl);
+  const shareTitleEnc = encodeURIComponent(post.title);
+  const shareHtml = `
+    <div class="share-row">
+      <span class="muted" style="font-size:0.84rem;font-weight:600;margin-right:4px">Share this guide:</span>
+      <a class="share-btn" href="https://wa.me/?text=${shareTitleEnc}%20${shareUrlEnc}" target="_blank" rel="noopener">WhatsApp</a>
+      <a class="share-btn" href="https://twitter.com/intent/tweet?text=${shareTitleEnc}&url=${shareUrlEnc}" target="_blank" rel="noopener">X / Twitter</a>
+      <a class="share-btn" href="https://www.linkedin.com/sharing/share-offsite/?url=${shareUrlEnc}" target="_blank" rel="noopener">LinkedIn</a>
+      <button type="button" class="share-btn" id="btn-copy-post-link">Copy Link</button>
+    </div>
+  `;
+
   const reader = document.getElementById('post-reader');
   reader.innerHTML = `
     <span class="tag-pill">${escapeHtml(post.category || 'Guide')}</span>
@@ -647,12 +754,54 @@ window.openPost = async (slug) => {
     <div class="article-lead-callout">
       <p style="margin:0;font-weight:500">${escapeHtml(post.summary || post.metaDescription || '')}</p>
     </div>
-    <div class="article-content">${renderMarkdownSafe(post.bodyMarkdown)}</div>
+    ${tocHtml}
+    <div class="article-content">${bodyHtml}</div>
+    ${faqsHtml}
     ${post.keywords?.length ? `<div style="margin-top:24px;padding-top:16px;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;gap:6px">${post.keywords.map((k) => `<span class="tag-pill">#${escapeHtml(k)}</span>`).join('')}</div>` : ''}
+    ${shareHtml}
   `;
+
+  document.getElementById('btn-copy-post-link')?.addEventListener('click', async () => {
+    const btn = document.getElementById('btn-copy-post-link');
+    try {
+      await navigator.clipboard.writeText(cleanUrl);
+      if (btn) btn.textContent = 'Copied!';
+      setTimeout(() => { if (btn) btn.textContent = 'Copy Link'; }, 2000);
+    } catch {
+      if (btn) btn.textContent = cleanUrl;
+    }
+  });
+
+  const relHost = document.getElementById('related-posts');
+  if (relHost) {
+    const related = [
+      ...posts.filter((p) => p.slug !== post.slug && p.category === post.category),
+      ...posts.filter((p) => p.slug !== post.slug && p.category !== post.category),
+    ].slice(0, 3);
+    if (related.length) {
+      relHost.classList.remove('hidden');
+      relHost.innerHTML = `
+        <div class="section-divider"><h3>Keep Reading</h3></div>
+        <div class="related-grid">
+          ${related.map((r) => `
+            <article class="post-card" onclick="openPost('${escapeHtml(r.slug)}')">
+              <div>
+                <span class="tag-pill">${escapeHtml(r.category || 'Guide')}</span>
+                <h3 style="font-size:1.08rem"><a href="${escapeHtml(postHref(r.slug))}" onclick="event.preventDefault();openPost('${escapeHtml(r.slug)}')" style="color:inherit;text-decoration:none">${escapeHtml(r.title)}</a></h3>
+              </div>
+              <div class="post-card-meta"><span>${r.readMinutes || 5} min read &rarr;</span></div>
+            </article>
+          `).join('')}
+        </div>
+      `;
+    } else {
+      relHost.classList.add('hidden');
+    }
+  }
 
   renderCommentsForPost(post);
   showView('post');
+  updateReadProgress();
   recordVisit(`/post/${post.slug}`);
 
   if (!isLocalServer) {
@@ -674,6 +823,10 @@ window.openPost = async (slug) => {
 function showView(name) {
   document.querySelectorAll('.page-view').forEach((v) => v.classList.toggle('active', v.id === `view-${name}`));
   document.querySelectorAll('.nav-link').forEach((b) => b.classList.toggle('active', b.dataset.route === name));
+  if (name !== 'post') {
+    const bar = document.getElementById('read-progress');
+    if (bar) bar.style.width = '0%';
+  }
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -691,9 +844,24 @@ function updateCreatorLockUi() {
 }
 
 window.navigateTo = (route) => {
+  const baseUrl = (siteConfig.domainUrl || window.location.origin).replace(/\/+$/, '');
   if (route === 'home') {
-    window.history.replaceState({}, '', window.location.pathname);
-    document.title = `${siteConfig.siteName || 'KhanScale Pulse'} — ${siteConfig.tagline || ''}`;
+    window.history.replaceState({}, '', isLocalServer ? SITE_ROOT : '/');
+    updateMetaHead(
+      `${siteConfig.siteName || 'KhanScale Pulse'} — ${siteConfig.tagline || 'AI Workflows & Digital Growth'}`,
+      'Practical AI workflows, digital business guides, and original tech tutorials.',
+      `${baseUrl}/`,
+      'website'
+    );
+  } else if (route !== 'analytics' && route !== 'post') {
+    if (!isLocalServer) window.history.replaceState({}, '', `/${route}`);
+    const label = route.charAt(0).toUpperCase() + route.slice(1);
+    updateMetaHead(
+      `${label} — ${siteConfig.siteName || 'KhanScale Pulse'}`,
+      `Learn more about ${siteConfig.siteName || 'KhanScale Pulse'} (${label}).`,
+      `${baseUrl}/${route}`,
+      'website'
+    );
   }
   showView(route);
   if (route === 'analytics') updateCreatorLockUi();
@@ -1029,7 +1197,7 @@ document.getElementById('creator-publish-form')?.addEventListener('submit', asyn
 
     posts.unshift(newPost);
     const baseUrl = (siteConfig.domainUrl || window.location.origin).replace(/\/+$/, '');
-    const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url>\n    <loc>${baseUrl}/</loc>\n    <priority>1.0</priority>\n  </url>\n${posts.map((p) => `  <url>\n    <loc>${baseUrl}/?post=${encodeURIComponent(p.slug)}</loc>\n    <priority>0.8</priority>\n  </url>`).join('\n')}\n</urlset>\n`;
+    const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url>\n    <loc>${baseUrl}/</loc>\n    <priority>1.0</priority>\n  </url>\n  <url>\n    <loc>${baseUrl}/about</loc>\n    <priority>0.5</priority>\n  </url>\n  <url>\n    <loc>${baseUrl}/contact</loc>\n    <priority>0.5</priority>\n  </url>\n${posts.map((p) => `  <url>\n    <loc>${baseUrl}/post/${encodeURIComponent(p.slug)}</loc>\n    <lastmod>${String(p.publishedAt || new Date().toISOString()).slice(0, 10)}</lastmod>\n    <priority>0.8</priority>\n  </url>`).join('\n')}\n</urlset>\n`;
 
     if (isLocalServer) {
       await saveSiteFile('data/posts.json', posts);
@@ -1215,10 +1383,10 @@ function handleHashRoute() {
 window.addEventListener('hashchange', handleHashRoute);
 
 async function initSite() {
-  siteConfig = await fetchJsonSafe('./data/site-config.json', {});
-  posts = await fetchJsonSafe('./data/posts.json', []);
-  analytics = await fetchJsonSafe('./data/analytics.json', analytics);
-  inbox = await fetchJsonSafe('./data/inbox.json', inbox);
+  siteConfig = await fetchJsonSafe(`${SITE_ROOT}data/site-config.json`, {});
+  posts = await fetchJsonSafe(`${SITE_ROOT}data/posts.json`, []);
+  analytics = await fetchJsonSafe(`${SITE_ROOT}data/analytics.json`, analytics);
+  inbox = await fetchJsonSafe(`${SITE_ROOT}data/inbox.json`, inbox);
 
   if (!isLocalServer) {
     try {
@@ -1239,11 +1407,19 @@ async function initSite() {
   renderSidebarStats();
 
   const params = new URLSearchParams(window.location.search);
-  const slug = params.get('post');
+  const querySlug = params.get('post');
+  const cleanPath = window.location.pathname.replace(/\/+$/, '');
+  const pathMatch = cleanPath.match(/^\/post\/(.+)$/);
+  const pathSlug = pathMatch ? decodeURIComponent(pathMatch[1]) : '';
+  const slug = pathSlug || querySlug;
+  const staticRoute = cleanPath.slice(1);
+
   if (handleHashRoute()) {
     // Opened Creator Console directly via /#creator
   } else if (slug && posts.some((p) => p.slug === slug)) {
     window.openPost(slug);
+  } else if (['about', 'contact', 'privacy', 'terms', 'disclaimer'].includes(staticRoute)) {
+    window.navigateTo(staticRoute);
   } else {
     recordVisit('/home');
   }

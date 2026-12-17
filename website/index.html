@@ -5,12 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>KhanScale Pulse — AI Workflows &amp; Digital Growth</title>
   <meta name="description" content="Practical AI workflows, digital business guides, and original tech tutorials." />
+  <meta name="robots" content="index, follow, max-image-preview:large" />
+  <link rel="canonical" href="https://khanscale-pulse.khanscale-puls.workers.dev/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="KhanScale Pulse — AI Workflows &amp; Digital Growth" />
+  <meta property="og:description" content="Practical AI workflows, digital business guides, and original tech tutorials." />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="alternate" type="application/rss+xml" title="KhanScale Pulse RSS Feed" href="/rss.xml" />
+  <!--SSR_JSON_LD-->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
+  <div id="read-progress" class="read-progress"></div>
   <div id="breaking-bar" class="breaking-bar hidden">
     <span class="breaking-tag">Edition</span>
     <span id="announcement-text"></span>
@@ -93,6 +102,7 @@
       <button class="btn-outline" onclick="navigateTo('home')">&larr; All Articles</button>
       <article id="post-reader" class="article-shell"></article>
       <div id="ad-slot-article" class="ad-slot hidden"></div>
+      <section id="related-posts" class="related-section hidden"></section>
       <section id="comments-section" class="comments-box"></section>
     </section>
 

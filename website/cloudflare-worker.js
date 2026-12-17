@@ -41,6 +41,15 @@ async function kvPutJson(env, key, value) {
   return false;
 }
 
+async function loadStaticText(env, origin, assetPath, fallback = '') {
+  if (!env.ASSETS) return fallback;
+  try {
+    const res = await env.ASSETS.fetch(new Request(new URL(assetPath, origin).toString()));
+    if (res.ok) return await res.text();
+  } catch { /* ignore */ }
+  return fallback;
+}
+
 async function loadStaticJson(env, origin, assetPath, fallback) {
   if (!env.ASSETS) return fallback;
   try {
@@ -48,6 +57,277 @@ async function loadStaticJson(env, origin, assetPath, fallback) {
     if (res.ok) return await res.json();
   } catch { /* ignore */ }
   return fallback;
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function formatInlineSsr(s) {
+  return s
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[\s(])\*([^*]+?)\*(?=$|[\s.,;:!?)]|&)/g, '$1<em>$2</em>');
+}
+
+function parseTableCellsSsr(row) {
+  return row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+}
+
+function renderMarkdownWithTocSsr(md) {
+  const lines = escapeHtml(md || '').split('\n');
+  let html = '';
+  let listTag = '';
+  const toc = [];
+  let secIdx = 0;
+
+  const closeList = () => {
+    if (listTag) {
+      html += `</${listTag}>`;
+      listTag = '';
+    }
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (line.startsWith('|') && line.includes('|', 1) && i + 1 < lines.length && /^\|?\s*:?-{2,}/.test(lines[i + 1].trim())) {
+      closeList();
+      const headers = parseTableCellsSsr(line);
+      i += 2;
+      const bodyRows = [];
+      while (i < lines.length && lines[i].trim().startsWith('|')) {
+        bodyRows.push(parseTableCellsSsr(lines[i]));
+        i++;
+      }
+      i--;
+      html += `<div class="md-table-wrap"><table class="md-table"><thead><tr>${headers.map((h) => `<th>${formatInlineSsr(h)}</th>`).join('')}</tr></thead><tbody>${bodyRows.map((r) => `<tr>${headers.map((_, idx) => `<td>${formatInlineSsr(r[idx] || '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+      continue;
+    }
+
+    if (line.startsWith('### ')) {
+      closeList();
+      html += `<h3>${formatInlineSsr(line.slice(4))}</h3>`;
+    } else if (line.startsWith('## ')) {
+      closeList();
+      secIdx++;
+      const headingRaw = line.slice(3).trim();
+      const id = `sec-${secIdx}`;
+      toc.push({ id, text: headingRaw });
+      html += `<h2 id="${id}">${formatInlineSsr(headingRaw)}</h2>`;
+    } else if (/^\d+\.\s+/.test(line)) {
+      if (listTag !== 'ol') {
+        closeList();
+        html += '<ol>';
+        listTag = 'ol';
+      }
+      html += `<li>${formatInlineSsr(line.replace(/^\d+\.\s+/, ''))}</li>`;
+    } else if (line.startsWith('- ') || line.startsWith('* ')) {
+      if (listTag !== 'ul') {
+        closeList();
+        html += '<ul>';
+        listTag = 'ul';
+      }
+      html += `<li>${formatInlineSsr(line.slice(2))}</li>`;
+    } else if (!line) {
+      closeList();
+    } else {
+      closeList();
+      html += `<p>${formatInlineSsr(line)}</p>`;
+    }
+  }
+  closeList();
+  return { html, toc };
+}
+
+function buildDynamicSitemapXml(posts, baseUrl) {
+  const staticUrls = [
+    { loc: `${baseUrl}/`, priority: '1.0' },
+    { loc: `${baseUrl}/about`, priority: '0.5' },
+    { loc: `${baseUrl}/contact`, priority: '0.5' },
+  ];
+  const entries = [
+    ...staticUrls.map((u) => `  <url>\n    <loc>${escapeHtml(u.loc)}</loc>\n    <priority>${u.priority}</priority>\n  </url>`),
+    ...(posts || []).map((p) => {
+      const lastmod = String(p.publishedAt || new Date().toISOString()).slice(0, 10);
+      return `  <url>\n    <loc>${escapeHtml(`${baseUrl}/post/${encodeURIComponent(p.slug)}`)}</loc>\n    <lastmod>${escapeHtml(lastmod)}</lastmod>\n    <priority>0.8</priority>\n  </url>`;
+    }),
+  ];
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries.join('\n')}\n</urlset>\n`;
+}
+
+function buildRssXml(posts, siteCfg, baseUrl) {
+  const siteName = siteCfg.siteName || 'KhanScale Pulse';
+  const desc = siteCfg.tagline || 'Practical AI workflows, digital business guides, and original tech tutorials.';
+  const items = (posts || []).slice(0, 25).map((p) => {
+    const link = `${baseUrl}/post/${encodeURIComponent(p.slug)}`;
+    const pubDate = new Date(p.publishedAt || Date.now()).toUTCString();
+    return `    <item>\n      <title>${escapeHtml(p.title)}</title>\n      <link>${escapeHtml(link)}</link>\n      <guid isPermaLink="true">${escapeHtml(link)}</guid>\n      <category>${escapeHtml(p.category || 'Guides')}</category>\n      <pubDate>${escapeHtml(pubDate)}</pubDate>\n      <description>${escapeHtml(p.summary || p.metaDescription || '')}</description>\n    </item>`;
+  }).join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">\n  <channel>\n    <title>${escapeHtml(siteName)}</title>\n    <link>${escapeHtml(baseUrl)}/</link>\n    <description>${escapeHtml(desc)}</description>\n    <language>en-us</language>\n    <atom:link href="${escapeHtml(baseUrl)}/rss.xml" rel="self" type="application/rss+xml" />\n${items}\n  </channel>\n</rss>\n`;
+}
+
+function formatDateSsr(iso) {
+  try {
+    return new Date(iso || Date.now()).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+  } catch {
+    return '';
+  }
+}
+
+async function renderSeoHtmlResponse(env, url, routeInfo) {
+  const htmlTemplate = await loadStaticText(env, url.origin, '/index.html', '');
+  if (!htmlTemplate) return null;
+
+  const siteCfg = await loadStaticJson(env, url.origin, '/data/site-config.json', {});
+  const posts = await loadStaticJson(env, url.origin, '/data/posts.json', []);
+  const siteName = siteCfg.siteName || 'KhanScale Pulse';
+  const tagline = siteCfg.tagline || 'AI Workflows & Digital Growth';
+  const baseUrl = (siteCfg.domainUrl || url.origin).replace(/\/+$/, '');
+
+  let html = htmlTemplate
+    .replace('href="./styles.css"', 'href="/styles.css"')
+    .replace('src="./site.js"', 'src="/site.js"');
+
+  let pageTitle = `${siteName} — ${tagline}`;
+  let pageDesc = 'Practical AI workflows, digital business guides, and original tech tutorials.';
+  let canonicalUrl = `${baseUrl}/`;
+  let ogType = 'website';
+  let jsonLdNodes = [];
+  let status = 200;
+
+  if (routeInfo.type === 'post') {
+    const post = (posts || []).find((p) => p.slug === routeInfo.slug);
+    if (!post) {
+      status = 404;
+      pageTitle = `Article Not Found — ${siteName}`;
+    } else {
+      canonicalUrl = `${baseUrl}/post/${encodeURIComponent(post.slug)}`;
+      pageTitle = `${post.title} — ${siteName}`;
+      pageDesc = post.metaDescription || post.summary || pageDesc;
+      ogType = 'article';
+
+      const { html: bodyHtml, toc } = renderMarkdownWithTocSsr(post.bodyMarkdown);
+      const tocHtml = toc.length >= 2
+        ? `<nav class="toc-box" aria-label="Article contents"><strong>In This Guide</strong><ol class="toc-list">${toc.map((t) => `<li><a href="#${t.id}">${t.text}</a></li>`).join('')}</ol></nav>`
+        : '';
+      const faqsHtml = Array.isArray(post.faqs) && post.faqs.length
+        ? `<section class="faq-block"><h2>Frequently Asked Questions</h2>${post.faqs.map((f) => `<div class="faq-item"><strong>${escapeHtml(f.q)}</strong><p style="margin:0" class="muted">${escapeHtml(f.a)}</p></div>`).join('')}</section>`
+        : '';
+      const readerInner = `
+        <span class="tag-pill">${escapeHtml(post.category || 'Guide')}</span>
+        <h1 style="font-size:2.2rem;margin-bottom:10px">${escapeHtml(post.title)}</h1>
+        <p class="muted" style="margin-bottom:0">By ${escapeHtml(post.author || 'Editorial Team')} &bull; ${escapeHtml(formatDateSsr(post.publishedAt))} &bull; ${post.readMinutes || 5} min read</p>
+        <div class="article-lead-callout"><p style="margin:0;font-weight:500">${escapeHtml(post.summary || post.metaDescription || '')}</p></div>
+        ${tocHtml}
+        <div class="article-content">${bodyHtml}</div>
+        ${faqsHtml}
+        ${post.keywords?.length ? `<div style="margin-top:24px;padding-top:16px;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;gap:6px">${post.keywords.map((k) => `<span class="tag-pill">#${escapeHtml(k)}</span>`).join('')}</div>` : ''}
+      `;
+
+      const related = [
+        ...posts.filter((p) => p.slug !== post.slug && p.category === post.category),
+        ...posts.filter((p) => p.slug !== post.slug && p.category !== post.category),
+      ].slice(0, 3);
+      const relatedInner = related.length
+        ? `<div class="section-divider"><h3>Keep Reading</h3></div><div class="related-grid">${related.map((r) => `<article class="post-card"><div><span class="tag-pill">${escapeHtml(r.category || 'Guide')}</span><h3 style="font-size:1.08rem"><a href="/post/${encodeURIComponent(r.slug)}" style="color:inherit;text-decoration:none">${escapeHtml(r.title)}</a></h3></div><div class="post-card-meta"><span>${r.readMinutes || 5} min read &rarr;</span></div></article>`).join('')}</div>`
+        : '';
+
+      html = html
+        .replace('<section id="view-home" class="page-view active">', '<section id="view-home" class="page-view">')
+        .replace('<section id="view-post" class="page-view">', '<section id="view-post" class="page-view active">')
+        .replace('<article id="post-reader" class="article-shell"></article>', `<article id="post-reader" class="article-shell">${readerInner}</article>`);
+      if (relatedInner) {
+        html = html.replace('<section id="related-posts" class="related-section hidden"></section>', `<section id="related-posts" class="related-section">${relatedInner}</section>`);
+      }
+
+      jsonLdNodes.push({
+        '@context': 'https://schema.org',
+        '@type': 'Article',
+        headline: post.title,
+        description: pageDesc,
+        articleSection: post.category || 'Guides',
+        keywords: Array.isArray(post.keywords) ? post.keywords.join(', ') : '',
+        datePublished: post.publishedAt,
+        dateModified: post.publishedAt,
+        author: { '@type': 'Organization', name: post.author || siteName },
+        publisher: { '@type': 'Organization', name: siteName, url: `${baseUrl}/` },
+        mainEntityOfPage: { '@type': 'WebPage', '@id': canonicalUrl },
+      });
+      jsonLdNodes.push({
+        '@context': 'https://schema.org',
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: `${baseUrl}/` },
+          { '@type': 'ListItem', position: 2, name: post.category || 'Guides', item: `${baseUrl}/` },
+          { '@type': 'ListItem', position: 3, name: post.title, item: canonicalUrl },
+        ],
+      });
+      if (Array.isArray(post.faqs) && post.faqs.length) {
+        jsonLdNodes.push({
+          '@context': 'https://schema.org',
+          '@type': 'FAQPage',
+          mainEntity: post.faqs.map((f) => ({
+            '@type': 'Question',
+            name: f.q,
+            acceptedAnswer: { '@type': 'Answer', text: f.a },
+          })),
+        });
+      }
+    }
+  } else if (routeInfo.type === 'static') {
+    const label = routeInfo.route.charAt(0).toUpperCase() + routeInfo.route.slice(1);
+    canonicalUrl = `${baseUrl}/${routeInfo.route}`;
+    pageTitle = `${label} — ${siteName}`;
+    pageDesc = `${label} page for ${siteName}: ${tagline}`;
+    html = html
+      .replace('<section id="view-home" class="page-view active">', '<section id="view-home" class="page-view">')
+      .replace(`id="view-${routeInfo.route}" class="page-view`, `id="view-${routeInfo.route}" class="page-view active`);
+  }
+
+  if (routeInfo.type === 'home' || status === 404) {
+    if (Array.isArray(posts) && posts.length) {
+      const [first, ...rest] = posts;
+      const featHtml = `<article class="featured-card"><div class="featured-banner"><span class="tag-pill">${escapeHtml(first.category || 'Featured')}</span><h2 style="font-size:1.95rem;margin-bottom:10px"><a href="/post/${encodeURIComponent(first.slug)}" style="color:inherit;text-decoration:none">${escapeHtml(first.title)}</a></h2><p class="featured-meta">By ${escapeHtml(first.author || 'Editorial Team')} &bull; ${escapeHtml(formatDateSsr(first.publishedAt))} &bull; ${first.readMinutes || 5} min read</p></div><div class="featured-body"><p class="muted" style="margin:0;font-size:1rem;line-height:1.65">${escapeHtml(first.summary || first.metaDescription || '')}</p><a href="/post/${encodeURIComponent(first.slug)}" class="read-more-link" style="text-decoration:none">Continue reading &rarr;</a></div></article>`;
+      const gridHtml = rest.map((p) => `<article class="post-card"><div><span class="tag-pill">${escapeHtml(p.category || 'Guide')}</span><h3><a href="/post/${encodeURIComponent(p.slug)}" style="color:inherit;text-decoration:none">${escapeHtml(p.title)}</a></h3><p class="muted" style="margin:0">${escapeHtml(p.summary || p.metaDescription || '')}</p></div><div class="post-card-meta"><span>${escapeHtml(formatDateSsr(p.publishedAt))}</span><span>${p.readMinutes || 5} min read &rarr;</span></div></article>`).join('');
+      html = html
+        .replace('<div id="featured-post"></div>', `<div id="featured-post">${featHtml}</div>`)
+        .replace('<div id="posts-grid" class="posts-grid"></div>', `<div id="posts-grid" class="posts-grid">${gridHtml}</div>`);
+    }
+    jsonLdNodes.push({
+      '@context': 'https://schema.org',
+      '@type': 'WebSite',
+      name: siteName,
+      url: `${baseUrl}/`,
+      description: pageDesc,
+      publisher: { '@type': 'Organization', name: siteName, email: siteCfg.contactEmail || 'aliirehman74@gmail.com' },
+    });
+  }
+
+  const ldScripts = jsonLdNodes
+    .map((node) => `<script type="application/ld+json">${JSON.stringify(node).replace(/</g, '\\u003c')}</script>`)
+    .join('\n  ');
+
+  html = html
+    .replace(/<title>[\s\S]*?<\/title>/, `<title>${escapeHtml(pageTitle)}</title>`)
+    .replace(/<meta name="description" content="[^"]*"\s*\/>/, `<meta name="description" content="${escapeHtml(pageDesc)}" />`)
+    .replace(/<link rel="canonical" href="[^"]*"\s*\/>/, `<link rel="canonical" href="${escapeHtml(canonicalUrl)}" />`)
+    .replace(/<meta property="og:type" content="[^"]*"\s*\/>/, `<meta property="og:type" content="${escapeHtml(ogType)}" />`)
+    .replace(/<meta property="og:title" content="[^"]*"\s*\/>/, `<meta property="og:title" content="${escapeHtml(pageTitle)}" />`)
+    .replace(/<meta property="og:description" content="[^"]*"\s*\/>/, `<meta property="og:description" content="${escapeHtml(pageDesc)}" />`)
+    .replace('<!--SSR_JSON_LD-->', `${ldScripts}\n  <meta property="og:url" content="${escapeHtml(canonicalUrl)}" />`);
+
+  return new Response(html, {
+    status,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'public, max-age=120',
+    },
+  });
 }
 
 async function generateStrictHumanReply(env, origin, { kind, postSlug, postTitle, authorName, userText }) {
@@ -315,6 +595,52 @@ export default {
         userText: body.prompt || body.text || '',
       });
       return jsonRes({ reply });
+    }
+
+    if (url.pathname === '/sitemap.xml' && request.method === 'GET') {
+      const siteCfg = await loadStaticJson(env, url.origin, '/data/site-config.json', {});
+      const posts = await loadStaticJson(env, url.origin, '/data/posts.json', []);
+      const baseUrl = (siteCfg.domainUrl || url.origin).replace(/\/+$/, '');
+      return new Response(buildDynamicSitemapXml(posts, baseUrl), {
+        status: 200,
+        headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=300' },
+      });
+    }
+
+    if (url.pathname === '/rss.xml' && request.method === 'GET') {
+      const siteCfg = await loadStaticJson(env, url.origin, '/data/site-config.json', {});
+      const posts = await loadStaticJson(env, url.origin, '/data/posts.json', []);
+      const baseUrl = (siteCfg.domainUrl || url.origin).replace(/\/+$/, '');
+      return new Response(buildRssXml(posts, siteCfg, baseUrl), {
+        status: 200,
+        headers: { 'Content-Type': 'application/rss+xml; charset=utf-8', 'Cache-Control': 'public, max-age=300' },
+      });
+    }
+
+    if (url.pathname === '/robots.txt' && request.method === 'GET') {
+      const siteCfg = await loadStaticJson(env, url.origin, '/data/site-config.json', {});
+      const baseUrl = (siteCfg.domainUrl || url.origin).replace(/\/+$/, '');
+      return new Response(`User-agent: *\nAllow: /\nSitemap: ${baseUrl}/sitemap.xml\n`, {
+        status: 200,
+        headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' },
+      });
+    }
+
+    if (request.method === 'GET') {
+      const cleanPath = url.pathname.replace(/\/+$/, '') || '/';
+      const postMatch = cleanPath.match(/^\/post\/(.+)$/);
+      const querySlug = url.searchParams.get('post');
+      if (postMatch || querySlug) {
+        const slug = postMatch ? decodeURIComponent(postMatch[1]) : querySlug;
+        const ssr = await renderSeoHtmlResponse(env, url, { type: 'post', slug });
+        if (ssr) return ssr;
+      } else if (cleanPath === '/' || cleanPath === '/index.html') {
+        const ssr = await renderSeoHtmlResponse(env, url, { type: 'home' });
+        if (ssr) return ssr;
+      } else if (['/about', '/contact', '/privacy', '/terms', '/disclaimer'].includes(cleanPath)) {
+        const ssr = await renderSeoHtmlResponse(env, url, { type: 'static', route: cleanPath.slice(1) });
+        if (ssr) return ssr;
+      }
     }
 
     if (env.ASSETS) {

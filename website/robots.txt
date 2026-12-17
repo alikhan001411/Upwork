@@ -1,3 +1,3 @@
 User-agent: *
 Allow: /
-Sitemap: /sitemap.xml
+Sitemap: https://khanscale-pulse.khanscale-puls.workers.dev/sitemap.xml

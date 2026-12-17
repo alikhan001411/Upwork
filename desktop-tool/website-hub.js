@@ -86,7 +86,9 @@
     const prefix = base && base.startsWith('http') ? base : '.';
     const urls = [
       `  <url>\n    <loc>${prefix}/</loc>\n    <priority>1.0</priority>\n  </url>`,
-      ...postsList.map((p) => `  <url>\n    <loc>${prefix}/?post=${encodeURIComponent(p.slug)}</loc>\n    <priority>0.8</priority>\n  </url>`),
+      `  <url>\n    <loc>${prefix}/about</loc>\n    <priority>0.5</priority>\n  </url>`,
+      `  <url>\n    <loc>${prefix}/contact</loc>\n    <priority>0.5</priority>\n  </url>`,
+      ...postsList.map((p) => `  <url>\n    <loc>${prefix}/post/${encodeURIComponent(p.slug)}</loc>\n    <lastmod>${String(p.publishedAt || new Date().toISOString()).slice(0, 10)}</lastmod>\n    <priority>0.8</priority>\n  </url>`),
     ];
     return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`;
   }
