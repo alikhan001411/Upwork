@@ -83,7 +83,7 @@ function applySiteConfig() {
   document.getElementById('site-title').textContent = name;
   document.getElementById('site-tagline').textContent = siteConfig.tagline || '';
   document.getElementById('brand-mark').textContent = name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || 'KP';
-  document.getElementById('dyn-contact-email').textContent = siteConfig.contactEmail || 'hello@khanscale.studio';
+  document.getElementById('dyn-contact-email').textContent = siteConfig.contactEmail || 'aliirehman74@gmail.com';
   document.querySelectorAll('.dyn-site-name').forEach((el) => { el.textContent = name; });
   document.title = `${name} — ${siteConfig.tagline || 'Guides & Insights'}`;
   document.getElementById('footer-year').textContent = new Date().getFullYear();
