@@ -994,6 +994,13 @@ export default {
       return new Response(INDEXNOW_KEY, { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
     }
 
+    if (url.pathname.endsWith('/google6257457620596156.html') && request.method === 'GET') {
+      return new Response('google-site-verification: google6257457620596156.html', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      });
+    }
+
     if (url.pathname === '/sitemap.xml' && request.method === 'GET') {
       const siteCfg = await loadStaticJson(env, url.origin, '/data/site-config.json', {});
       const posts = await loadStaticJson(env, url.origin, '/data/posts.json', []);
