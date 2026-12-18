@@ -293,12 +293,26 @@ async function renderSeoHtmlResponse(env, url, routeInfo) {
           </div>
         </div>`;
 
+      const takeawayBullets = [
+        ...(toc.slice(0, 3).map((t) => t.text)),
+        ...((post.faqs || []).slice(0, 2).map((f) => `${f.q}: ${f.a}`)),
+      ].slice(0, 4);
+      const takeawaysHtml = takeawayBullets.length
+        ? `<aside class="takeaways-box" aria-label="Key Takeaways"><strong>Key Takeaways (30-Second Brief)</strong><ul>${takeawayBullets.map((b) => `<li>${escapeHtml(b)}</li>`).join('')}</ul></aside>`
+        : '';
+
       const readerInner = `
+        <nav class="article-breadcrumb" aria-label="Breadcrumb">
+          <a href="/">Home</a> <span>/</span>
+          <span>${escapeHtml(post.category || 'Guide')}</span> <span>/</span>
+          <span>${escapeHtml(post.title)}</span>
+        </nav>
         <span class="tag-pill">${escapeHtml(post.category || 'Guide')}</span>
         <h1 style="font-size:2.2rem;margin-bottom:10px">${escapeHtml(post.title)}</h1>
         <p class="muted" style="margin-bottom:0">By ${escapeHtml(post.author || 'Editorial Team')} &bull; ${escapeHtml(formatDateSsr(post.publishedAt))} &bull; ${post.readMinutes || 5} min read</p>
         <figure class="article-hero-figure"><img src="${escapeHtml(coverRel)}" alt="${escapeHtml(post.title)}" /><figcaption>${escapeHtml(post.category || 'Guide')} &bull; Editorial Illustration</figcaption></figure>
         <div class="article-lead-callout"><p style="margin:0;font-weight:500">${escapeHtml(post.summary || post.metaDescription || '')}</p></div>
+        ${takeawaysHtml}
         ${tocHtml}
         <div class="article-content">${bodyHtml}</div>
         ${faqsHtml}
@@ -358,11 +372,11 @@ async function renderSeoHtmlResponse(env, url, routeInfo) {
       }
     }
   } else if (routeInfo.type === 'static') {
-    const label = routeInfo.route === 'tools' ? 'Free Freelancer AI Time & Earnings Calculator' : (routeInfo.route.charAt(0).toUpperCase() + routeInfo.route.slice(1));
+    const label = routeInfo.route === 'tools' ? 'Free Productivity & AI Workflow Toolkit' : (routeInfo.route.charAt(0).toUpperCase() + routeInfo.route.slice(1));
     canonicalUrl = `${baseUrl}/${routeInfo.route}`;
     pageTitle = `${label} — ${siteName}`;
     pageDesc = routeInfo.route === 'tools'
-      ? 'Free interactive calculator to estimate weekly hours saved and extra income recovered with AI meeting and workflow automation.'
+      ? 'Free AI time-saved calculator, structured AI prompt builder, and freelance hourly rate calculator — no signup required.'
       : `${label} page for ${siteName}: ${tagline}`;
     html = html
       .replace('<section id="view-home" class="page-view active">', '<section id="view-home" class="page-view">')
@@ -887,6 +901,20 @@ export default {
       inbox.subscribers = list.slice(0, 500);
       const persisted = await kvPutJson(env, 'inbox', inbox);
       return jsonRes({ ok: true, persisted });
+    }
+
+    if (url.pathname === '/api/public/react' && (request.method === 'GET' || request.method === 'POST')) {
+      const reactions = await kvGetJson(env, 'reactions', {});
+      if (request.method === 'GET') {
+        const slug = url.searchParams.get('slug') || '';
+        return jsonRes({ ok: true, count: reactions[slug] || 0, all: reactions });
+      }
+      const body = await request.json().catch(() => ({}));
+      const slug = String(body.slug || '').trim().slice(0, 160);
+      if (!slug) return jsonRes({ error: 'Slug required' }, 400);
+      reactions[slug] = (reactions[slug] || 0) + 1;
+      const persisted = await kvPutJson(env, 'reactions', reactions);
+      return jsonRes({ ok: true, count: reactions[slug], persisted });
     }
 
     if ((url.pathname === '/api/public/visit' || url.pathname === '/visit') && request.method === 'POST') {

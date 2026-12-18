@@ -581,10 +581,27 @@ async function requestRealAiAutoReply(userPrompt, kind = 'contact', post = null,
 // =========================================================================
 // RENDERING
 // =========================================================================
+function getSavedSlugs() {
+  try {
+    const raw = JSON.parse(localStorage.getItem('ks_saved_slugs') || '[]');
+    return Array.isArray(raw) ? raw : [];
+  } catch { return []; }
+}
+
+function toggleSavedSlug(slug) {
+  const list = getSavedSlugs();
+  const exists = list.includes(slug);
+  const next = exists ? list.filter((s) => s !== slug) : [slug, ...list];
+  localStorage.setItem('ks_saved_slugs', JSON.stringify(next));
+  renderCategoriesAndExtras();
+  return !exists;
+}
+
 function renderCategoriesAndExtras() {
-  const cats = ['ALL', ...(siteConfig.categories || ['AI & Automation', 'Online Business', 'Tech Guides'])];
+  const savedCount = getSavedSlugs().filter((s) => posts.some((p) => p.slug === s)).length;
+  const cats = ['ALL', ...(siteConfig.categories || ['AI & Automation', 'Online Business', 'Tech Guides']), ...(savedCount ? ['__SAVED__'] : [])];
   document.getElementById('category-bar').innerHTML = cats.map((c) => `
-    <button class="cat-pill ${c === activeCategory ? 'active' : ''}" onclick="setCategory('${escapeHtml(c)}')">${c === 'ALL' ? 'All Guides' : escapeHtml(c)}</button>
+    <button class="cat-pill ${c === activeCategory ? 'active' : ''}" onclick="setCategory('${escapeHtml(c)}')">${c === 'ALL' ? 'All Guides' : c === '__SAVED__' ? `Saved (${savedCount})` : escapeHtml(c)}</button>
   `).join('');
 
   const extras = Array.isArray(siteConfig.extraSections) ? siteConfig.extraSections : [];
@@ -598,8 +615,13 @@ function renderCategoriesAndExtras() {
 
 function renderHomeFeed() {
   const q = searchQuery.toLowerCase();
+  const savedSet = new Set(getSavedSlugs());
+  const heroEl = document.getElementById('home-hero');
+  if (heroEl) heroEl.classList.toggle('hidden', Boolean(q) || activeCategory !== 'ALL');
+
   const filtered = posts.filter((p) => {
-    const matchCat = activeCategory === 'ALL' || (p.category || '').toLowerCase() === activeCategory.toLowerCase();
+    const matchCat = activeCategory === 'ALL'
+      || (activeCategory === '__SAVED__' ? savedSet.has(p.slug) : (p.category || '').toLowerCase() === activeCategory.toLowerCase());
     const matchQ = !q || (p.title + ' ' + p.summary + ' ' + (p.keywords || []).join(' ')).toLowerCase().includes(q);
     return matchCat && matchQ;
   });
@@ -1033,21 +1055,121 @@ window.openPost = async (slug) => {
     </div>`;
 
   const reader = document.getElementById('post-reader');
+  const takeawayBullets = [
+    ...(toc.slice(0, 3).map((t) => t.text)),
+    ...((post.faqs || []).slice(0, 2).map((f) => `${f.q}: ${f.a}`)),
+  ].slice(0, 4);
+  const takeawaysHtml = takeawayBullets.length
+    ? `<aside class="takeaways-box" aria-label="Key Takeaways"><strong>Key Takeaways (30-Second Brief)</strong><ul>${takeawayBullets.map((b) => `<li>${escapeHtml(b)}</li>`).join('')}</ul></aside>`
+    : '';
+  const isSaved = getSavedSlugs().includes(post.slug);
+  let helpfulVotes = {};
+  try { helpfulVotes = JSON.parse(localStorage.getItem('ks_helpful_votes') || '{}'); } catch { helpfulVotes = {}; }
+  const localVoted = Boolean(helpfulVotes[post.slug]);
+  const initialCount = Number(helpfulVotes[`count_${post.slug}`] || (localVoted ? 1 : 0));
+
   reader.innerHTML = `
+    <nav class="article-breadcrumb" aria-label="Breadcrumb">
+      <a href="${isLocalServer ? SITE_ROOT : '/'}" onclick="event.preventDefault();navigateTo('home')">Home</a> <span>/</span>
+      <a href="#" onclick="event.preventDefault();setCategory('${escapeHtml(post.category || 'Guide')}')">${escapeHtml(post.category || 'Guide')}</a> <span>/</span>
+      <span>${escapeHtml(post.title)}</span>
+    </nav>
     <span class="tag-pill">${escapeHtml(post.category || 'Guide')}</span>
     <h1 style="font-size:2.2rem;margin-bottom:10px">${escapeHtml(post.title)}</h1>
     <p class="muted" style="margin-bottom:0">By ${escapeHtml(post.author || 'Editorial Team')} &bull; ${fmtDate} &bull; ${post.readMinutes || 5} min read</p>
+    <div class="reader-toolbar">
+      <div class="reader-toolbar-group">
+        <span class="muted" style="font-size:0.8rem;font-weight:600">Reading Comfort:</span>
+        <button type="button" class="reply-inline-btn" id="btn-font-dec" aria-label="Decrease text size">A-</button>
+        <button type="button" class="reply-inline-btn" id="btn-font-inc" aria-label="Increase text size">A+</button>
+      </div>
+      <div class="reader-toolbar-group">
+        <button type="button" class="reply-inline-btn" id="btn-save-guide">${isSaved ? '★ Saved Guide' : '☆ Save for Later'}</button>
+      </div>
+    </div>
     <figure class="article-hero-figure"><img src="${escapeHtml(coverRel)}" alt="${escapeHtml(post.title)}" /><figcaption>${escapeHtml(post.category || 'Guide')} &bull; Editorial Illustration</figcaption></figure>
     <div class="article-lead-callout">
       <p style="margin:0;font-weight:500">${escapeHtml(post.summary || post.metaDescription || '')}</p>
     </div>
+    ${takeawaysHtml}
     ${tocHtml}
-    <div class="article-content">${bodyHtml}</div>
+    <div class="article-content" id="article-content-body">${bodyHtml}</div>
     ${faqsHtml}
     ${post.keywords?.length ? `<div style="margin-top:24px;padding-top:16px;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;gap:6px">${post.keywords.map((k) => `<span class="tag-pill">#${escapeHtml(k)}</span>`).join('')}</div>` : ''}
+    <div class="helpful-bar">
+      <div>
+        <strong>Did this guide help you?</strong>
+        <span class="muted" style="display:block;font-size:0.82rem">Your feedback helps us create better free playbooks.</span>
+      </div>
+      <button type="button" class="${localVoted ? 'btn-accent' : 'btn-outline'}" id="btn-helpful-vote" style="width:auto">
+        ${localVoted ? '✓ Thank you!' : 'Helpful'} (<span id="helpful-count">${initialCount}</span>)
+      </button>
+    </div>
     ${authorBox}
     ${shareHtml}
   `;
+
+  let readerFontPct = Number(localStorage.getItem('ks_reader_font_pct') || 100);
+  const applyReaderFont = () => {
+    const bodyEl = document.getElementById('article-content-body');
+    if (bodyEl) bodyEl.style.fontSize = `${readerFontPct}%`;
+  };
+  applyReaderFont();
+  document.getElementById('btn-font-dec')?.addEventListener('click', () => {
+    readerFontPct = Math.max(85, readerFontPct - 8);
+    localStorage.setItem('ks_reader_font_pct', String(readerFontPct));
+    applyReaderFont();
+  });
+  document.getElementById('btn-font-inc')?.addEventListener('click', () => {
+    readerFontPct = Math.min(130, readerFontPct + 8);
+    localStorage.setItem('ks_reader_font_pct', String(readerFontPct));
+    applyReaderFont();
+  });
+
+  document.getElementById('btn-save-guide')?.addEventListener('click', (e) => {
+    const savedNow = toggleSavedSlug(post.slug);
+    e.currentTarget.textContent = savedNow ? '★ Saved Guide' : '☆ Save for Later';
+  });
+
+  const voteBtn = document.getElementById('btn-helpful-vote');
+  if (!isLocalServer) {
+    fetch(`/api/public/react?slug=${encodeURIComponent(post.slug)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j && typeof j.count === 'number') {
+          const el = document.getElementById('helpful-count');
+          if (el) el.textContent = String(Math.max(initialCount, j.count));
+        }
+      }).catch(() => {});
+  }
+  voteBtn?.addEventListener('click', async () => {
+    let hv = {};
+    try { hv = JSON.parse(localStorage.getItem('ks_helpful_votes') || '{}'); } catch { hv = {}; }
+    if (hv[post.slug]) return;
+    hv[post.slug] = true;
+    const countEl = document.getElementById('helpful-count');
+    let nextCount = (Number(countEl?.textContent || '0') || 0) + 1;
+    hv[`count_${post.slug}`] = nextCount;
+    localStorage.setItem('ks_helpful_votes', JSON.stringify(hv));
+    voteBtn.className = 'btn-accent';
+    voteBtn.innerHTML = `✓ Thank you! (<span id="helpful-count">${nextCount}</span>)`;
+    if (!isLocalServer) {
+      try {
+        const res = await fetch('/api/public/react', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ slug: post.slug }),
+        });
+        if (res.ok) {
+          const j = await res.json();
+          if (typeof j?.count === 'number') {
+            const cEl = document.getElementById('helpful-count');
+            if (cEl) cEl.textContent = String(Math.max(nextCount, j.count));
+          }
+        }
+      } catch { /* ignore */ }
+    }
+  });
 
   document.getElementById('btn-copy-post-link')?.addEventListener('click', async () => {
     const btn = document.getElementById('btn-copy-post-link');
@@ -1195,8 +1317,70 @@ function updateToolsCalculator() {
   }
 }
 
+function updatePromptBuilder() {
+  const role = document.getElementById('pb-role')?.value || 'Freelancer';
+  const goal = document.getElementById('pb-goal')?.value || 'Create a clear step-by-step plan';
+  const tone = document.getElementById('pb-tone')?.value || 'Clear, concise, and practical';
+  const ctx = document.getElementById('pb-context')?.value.trim() || 'Automate daily workflow using free tools';
+  const out = document.getElementById('pb-output');
+  if (!out) return;
+  out.value = `Act as a senior advisor helping a ${role}.\nTask: ${goal}.\nTopic/Context: "${ctx}".\nRequirements:\n1. Organize the response with crisp headings and bullet points.\n2. Recommend only practical free-tier tools where helpful.\n3. End with a 3-step immediate action checklist.\nTone: ${tone}.`;
+}
+
+function updateRateCalculator() {
+  const income = Math.max(0, Number(document.getElementById('rc-income')?.value) || 0);
+  const expenses = Math.max(0, Number(document.getElementById('rc-expenses')?.value) || 0);
+  const hrsWeek = Math.max(1, Number(document.getElementById('rc-hours')?.value) || 25);
+  const buffer = Math.min(60, Math.max(0, Number(document.getElementById('rc-buffer')?.value) || 20));
+  const host = document.getElementById('rc-results');
+  if (!host) return;
+  const grossMonthly = (income + expenses) / Math.max(0.4, 1 - buffer / 100);
+  const billablePerMonth = hrsWeek * 4.2;
+  const hourly = Math.ceil(grossMonthly / billablePerMonth);
+  const dayRate = hourly * 7;
+  host.innerHTML = `
+    <div class="stat-tile"><strong>$${hourly}/hr</strong><span class="muted">Target Hourly Rate</span></div>
+    <div class="stat-tile"><strong>$${dayRate.toLocaleString()}</strong><span class="muted">Suggested Day Rate (7h)</span></div>
+    <div class="stat-tile"><strong>$${Math.round(grossMonthly).toLocaleString()}</strong><span class="muted">Gross Monthly Revenue Needed</span></div>
+  `;
+}
+
 ['calc-calls', 'calc-admin-hrs', 'calc-rate', 'calc-auto-pct'].forEach((id) => {
   document.getElementById(id)?.addEventListener('input', updateToolsCalculator);
+});
+['pb-role', 'pb-goal', 'pb-tone', 'pb-context'].forEach((id) => {
+  document.getElementById(id)?.addEventListener('input', updatePromptBuilder);
+  document.getElementById(id)?.addEventListener('change', updatePromptBuilder);
+});
+['rc-income', 'rc-expenses', 'rc-hours', 'rc-buffer'].forEach((id) => {
+  document.getElementById(id)?.addEventListener('input', updateRateCalculator);
+});
+
+document.querySelectorAll('[data-tool-tab]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const target = btn.getAttribute('data-tool-tab');
+    document.querySelectorAll('[data-tool-tab]').forEach((b) => b.classList.toggle('active', b === btn));
+    ['time', 'prompt', 'rate'].forEach((name) => {
+      document.getElementById(`tool-panel-${name}`)?.classList.toggle('hidden', name !== target);
+    });
+    if (target === 'time') updateToolsCalculator();
+    if (target === 'prompt') updatePromptBuilder();
+    if (target === 'rate') updateRateCalculator();
+  });
+});
+
+document.getElementById('btn-pb-copy')?.addEventListener('click', async () => {
+  const txt = document.getElementById('pb-output')?.value || '';
+  const btn = document.getElementById('btn-pb-copy');
+  try {
+    await navigator.clipboard.writeText(txt);
+    if (btn) btn.textContent = 'Copied Prompt!';
+    setTimeout(() => { if (btn) btn.textContent = 'Copy Prompt'; }, 2000);
+  } catch { /* ignore */ }
+});
+
+document.getElementById('btn-hero-latest')?.addEventListener('click', () => {
+  if (posts.length) window.openPost(posts[0].slug);
 });
 
 // Event bindings

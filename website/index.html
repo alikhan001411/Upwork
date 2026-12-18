@@ -60,6 +60,17 @@
 
     <!-- HOME / BLOG FEED -->
     <section id="view-home" class="page-view active">
+      <div id="home-hero" class="home-hero-card">
+        <div class="hero-copy">
+          <span class="hero-eyebrow">Independent Playbooks &amp; Free Utilities</span>
+          <h1 class="hero-title">Practical AI Workflows &amp; Digital Growth — Built for Real Work</h1>
+          <p class="hero-sub">Hands-on tutorials, free automation stacks, and everyday calculators to save hours every week—with zero hype or paywalls.</p>
+        </div>
+        <div class="hero-actions">
+          <button type="button" class="btn-accent" id="btn-hero-latest">Read Latest Guide &rarr;</button>
+          <button type="button" class="btn-outline" onclick="navigateTo('tools')">Open Free Tools</button>
+        </div>
+      </div>
       <div id="category-bar" class="cat-bar"></div>
       <div id="extra-sections"></div>
 
@@ -242,32 +253,106 @@
 
     <!-- FREE INTERACTIVE TOOLS PAGE (Traffic & Backlink Magnet) -->
     <section id="view-tools" class="page-view legal-page">
-      <span class="tag-pill">Free Calculator</span>
-      <h1>Freelancer AI Time-Saved &amp; Earnings Calculator</h1>
-      <p class="muted">Estimate how many billable hours and extra revenue you recover every month by automating meeting notes, client follow-ups, and recurring admin tasks.</p>
+      <span class="tag-pill">Free Toolkit</span>
+      <h1>Free Productivity &amp; AI Workflow Tools</h1>
+      <p class="muted">Three fast, zero-signup utilities for freelancers, students, and creators. Bookmark this page for daily use.</p>
 
-      <div class="tools-calc-grid">
-        <div class="stack-form">
-          <label for="calc-calls">Client calls &amp; meetings per week</label>
-          <input id="calc-calls" type="number" min="1" max="60" value="6" />
+      <div class="tool-tabs" role="tablist" aria-label="Choose a free tool">
+        <button type="button" class="cat-pill active" data-tool-tab="time">AI Time Calculator</button>
+        <button type="button" class="cat-pill" data-tool-tab="prompt">AI Prompt Builder</button>
+        <button type="button" class="cat-pill" data-tool-tab="rate">Freelance Rate Calculator</button>
+      </div>
+
+      <div id="tool-panel-time" class="tool-panel">
+        <h2 style="margin-top:6px">Freelancer AI Time-Saved &amp; Earnings Calculator</h2>
+        <div class="tools-calc-grid">
+          <div class="stack-form">
+            <label for="calc-calls">Client calls &amp; meetings per week</label>
+            <input id="calc-calls" type="number" min="1" max="60" value="6" />
+          </div>
+          <div class="stack-form">
+            <label for="calc-admin-hrs">Manual admin / notes hours per week</label>
+            <input id="calc-admin-hrs" type="number" min="1" max="50" value="10" />
+          </div>
+          <div class="stack-form">
+            <label for="calc-rate">Your hourly rate (USD)</label>
+            <input id="calc-rate" type="number" min="5" max="1000" value="25" />
+          </div>
+          <div class="stack-form">
+            <label for="calc-auto-pct">Workflow automation level (%)</label>
+            <input id="calc-auto-pct" type="range" min="20" max="85" value="65" />
+            <small class="muted">Estimated tasks automated: <strong id="calc-pct-label">65%</strong></small>
+          </div>
+        </div>
+        <div id="calc-results" class="calc-kpi-grid"></div>
+        <div id="calc-recommendation" class="article-lead-callout" style="margin-top:18px"></div>
+      </div>
+
+      <div id="tool-panel-prompt" class="tool-panel hidden">
+        <h2 style="margin-top:6px">Structured AI Prompt Builder</h2>
+        <div class="tools-calc-grid">
+          <div class="stack-form">
+            <label for="pb-role">Your Role</label>
+            <select id="pb-role" style="padding:10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text)">
+              <option value="Freelancer">Freelancer</option>
+              <option value="Student &amp; Researcher">Student &amp; Researcher</option>
+              <option value="Small Business Owner">Small Business Owner</option>
+              <option value="Content Creator">Content Creator</option>
+            </select>
+          </div>
+          <div class="stack-form">
+            <label for="pb-goal">Task Goal</label>
+            <select id="pb-goal" style="padding:10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text)">
+              <option value="Write a persuasive client proposal">Write a client proposal</option>
+              <option value="Summarize notes into action items">Summarize notes into action items</option>
+              <option value="Create a step-by-step SOP checklist">Create a step-by-step checklist</option>
+              <option value="Outline a high-ranking helpful guide">Outline a helpful guide</option>
+            </select>
+          </div>
+          <div class="stack-form">
+            <label for="pb-tone">Output Style</label>
+            <select id="pb-tone" style="padding:10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text)">
+              <option value="Clear, concise, and practical">Clear &amp; Concise</option>
+              <option value="Warm, natural, and persuasive">Warm &amp; Persuasive</option>
+              <option value="Beginner-friendly step by step">Beginner Step-by-Step</option>
+            </select>
+          </div>
         </div>
         <div class="stack-form">
-          <label for="calc-admin-hrs">Manual admin / notes hours per week</label>
-          <input id="calc-admin-hrs" type="number" min="1" max="50" value="10" />
+          <label for="pb-context">Topic or Project Details</label>
+          <input id="pb-context" type="text" placeholder="e.g. Automate client meeting follow-ups using free tools" value="Automate client meeting follow-ups using free tools" />
         </div>
-        <div class="stack-form">
-          <label for="calc-rate">Your hourly rate (USD)</label>
-          <input id="calc-rate" type="number" min="5" max="1000" value="25" />
-        </div>
-        <div class="stack-form">
-          <label for="calc-auto-pct">Workflow automation level (%)</label>
-          <input id="calc-auto-pct" type="range" min="20" max="85" value="65" />
-          <small class="muted">Estimated tasks automated: <strong id="calc-pct-label">65%</strong></small>
+        <div class="reply-composer" style="margin-top:12px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <strong>Ready-to-Use Expert Prompt</strong>
+            <button type="button" id="btn-pb-copy" class="btn-accent" style="padding:6px 14px;font-size:0.82rem">Copy Prompt</button>
+          </div>
+          <textarea id="pb-output" rows="5" readonly></textarea>
         </div>
       </div>
 
-      <div id="calc-results" class="calc-kpi-grid"></div>
-      <div id="calc-recommendation" class="article-lead-callout" style="margin-top:18px"></div>
+      <div id="tool-panel-rate" class="tool-panel hidden">
+        <h2 style="margin-top:6px">Freelance Hourly &amp; Day Rate Calculator</h2>
+        <div class="tools-calc-grid">
+          <div class="stack-form">
+            <label for="rc-income">Target take-home income / month ($)</label>
+            <input id="rc-income" type="number" min="200" max="100000" value="3000" />
+          </div>
+          <div class="stack-form">
+            <label for="rc-expenses">Monthly tools &amp; overhead ($)</label>
+            <input id="rc-expenses" type="number" min="0" max="20000" value="150" />
+          </div>
+          <div class="stack-form">
+            <label for="rc-hours">Billable client hours / week</label>
+            <input id="rc-hours" type="number" min="5" max="60" value="25" />
+          </div>
+          <div class="stack-form">
+            <label for="rc-buffer">Tax &amp; time-off buffer (%)</label>
+            <input id="rc-buffer" type="number" min="0" max="50" value="20" />
+          </div>
+        </div>
+        <div id="rc-results" class="calc-kpi-grid"></div>
+      </div>
     </section>
 
     <!-- ABOUT PAGE (AdSense Required) -->
@@ -275,11 +360,19 @@
       <h1>About <span class="dyn-site-name">KhanScale Pulse</span></h1>
       <p><strong><span class="dyn-site-name">KhanScale Pulse</span></strong> publishes practical, research-backed guides on artificial intelligence workflows, online business systems, productivity, and modern digital tools.</p>
       <p>Every guide is built around real search questions, clear step-by-step explanations, and original examples—without fluff or copied material.</p>
+      <div class="author-eeat-box" style="margin:18px 0">
+        <div class="author-avatar">KP</div>
+        <div>
+          <strong>Editorial Desk &amp; Workflow Review Team</strong>
+          <span class="muted" style="font-size:0.8rem;margin-left:6px">&bull; Hands-On Verified Guides</span>
+          <p class="muted" style="margin:4px 0 0;font-size:0.88rem">Managed by <strong>Ali Khan</strong> &amp; the KhanScale Pulse editorial desk. We test free tiers, document exact workflows, and respond directly to reader questions in article discussions.</p>
+        </div>
+      </div>
       <h3>Editorial Standards</h3>
       <ul>
         <li>100% original articles structured for clarity and real-world use.</li>
         <li>Transparent tools, pricing realities, and beginner-friendly instructions.</li>
-        <li>Direct reader feedback via comments and our contact desk.</li>
+        <li>Direct reader feedback via threaded comments and our contact desk.</li>
       </ul>
     </section>
 
