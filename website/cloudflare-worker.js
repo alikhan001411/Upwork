@@ -139,6 +139,45 @@ function getCoverThemeLabelSsr(coverPath, post) {
   return COVER_THEME_LABELS_SSR[getCoverThemeIdSsr(post)] || 'Editorial Concept';
 }
 
+function buildArticleBlueprintFigureSsr(post, toc = []) {
+  const wfMatch = String(post?.bodyMarkdown || '').match(/\[workflow:\s*([^\]]+)\]/i);
+  let steps = wfMatch
+    ? wfMatch[1].split(/\s*(?:->|→)\s*/).map((s) => s.trim()).filter(Boolean)
+    : [];
+  if (steps.length < 3) {
+    steps = (toc || []).map((t) => String(t.text || '').replace(/&[a-z]+;/gi, ' ').trim()).filter(Boolean);
+  }
+  if (steps.length < 2) return '';
+  const nodes = steps.slice(0, 4);
+  const rawHex = String(post?.coverColor || '#0f766e').trim();
+  const accent = /^#[0-9a-fA-F]{3,8}$/.test(rawHex) ? rawHex : '#0f766e';
+  const titleShort = String(post?.title || 'Practical Guide').slice(0, 62);
+  const boxes = nodes.map((label, i) => {
+    const x = 24 + i * 190;
+    const short = label.length > 21 ? label.slice(0, 19).trim() + '..' : label;
+    return `
+      ${i > 0 ? `<path d="M${x - 16} 118 L${x - 4} 118" stroke="${accent}" stroke-width="2.5" stroke-linecap="round"/><polygon points="${x - 6},113 ${x + 1},118 ${x - 6},123" fill="${accent}"/>` : ''}
+      <rect x="${x}" y="82" width="170" height="74" rx="10" fill="#18212b" stroke="${accent}" stroke-opacity="0.55" stroke-width="1.5"/>
+      <text x="${x + 14}" y="103" fill="${accent}" font-size="10.5" font-weight="700" font-family="system-ui,sans-serif">STAGE 0${i + 1}</text>
+      <text x="${x + 14}" y="128" fill="#f8fafc" font-size="12.5" font-weight="600" font-family="system-ui,sans-serif">${escapeHtml(short)}</text>
+    `;
+  }).join('');
+
+  return `
+    <figure class="article-blueprint-figure">
+      <svg viewBox="0 0 800 185" role="img" aria-label="Visual workflow blueprint for ${escapeHtml(post?.title || 'article')}">
+        <rect width="800" height="185" rx="12" fill="#0f172a"/>
+        <rect x="18" y="16" width="130" height="22" rx="11" fill="${accent}" fill-opacity="0.22"/>
+        <text x="30" y="31" fill="${accent}" font-size="11" font-weight="700" font-family="system-ui,sans-serif">${escapeHtml((post?.category || 'GUIDE').toUpperCase().slice(0, 18))}</text>
+        <text x="162" y="31" fill="#e2e8f0" font-size="13" font-weight="700" font-family="system-ui,sans-serif">${escapeHtml(titleShort)}</text>
+        <line x1="18" y1="52" x2="782" y2="52" stroke="#334155" stroke-width="1"/>
+        ${boxes}
+      </svg>
+      <figcaption>Auto-Generated Visual Guide Map &bull; ${escapeHtml(post?.title || 'Workflow Overview')}</figcaption>
+    </figure>
+  `;
+}
+
 function formatInlineSsr(s) {
   return s
     .replace(/\[([^\]]+)\]\(((?:https?:\/\/|\/)[^\s)]+)\)/g, (_, label, url) => {
@@ -365,6 +404,7 @@ async function renderSeoHtmlResponse(env, url, routeInfo) {
         <figure class="article-hero-figure"><img src="${escapeHtml(coverRel)}" alt="${escapeHtml(post.title)}" /><figcaption>${escapeHtml(post.category || 'Guide')} &bull; Visual Concept: ${escapeHtml(getCoverThemeLabelSsr(coverRel, post))}</figcaption></figure>
         <div class="article-lead-callout"><p style="margin:0;font-weight:500">${escapeHtml(post.summary || post.metaDescription || '')}</p></div>
         ${takeawaysHtml}
+        ${buildArticleBlueprintFigureSsr(post, toc)}
         ${tocHtml}
         <div class="article-content">${bodyHtml}</div>
         ${faqsHtml}

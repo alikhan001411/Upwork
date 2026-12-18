@@ -142,6 +142,44 @@ function pickUniqueCoverPathForNewPost(postDraft, requestedTheme = 'auto') {
   return `${prefix}assets/${unused || preferredFile || 'cover-ai-automation.jpg'}`;
 }
 
+function buildArticleBlueprintFigure(post, toc = []) {
+  const wfMatch = String(post?.bodyMarkdown || '').match(/\[workflow:\s*([^\]]+)\]/i);
+  let steps = wfMatch
+    ? wfMatch[1].split(/\s*(?:->|→)\s*/).map((s) => s.trim()).filter(Boolean)
+    : [];
+  if (steps.length < 3) {
+    steps = (toc || []).map((t) => String(t.text || '').replace(/&[a-z]+;/gi, ' ').trim()).filter(Boolean);
+  }
+  if (steps.length < 2) return '';
+  const nodes = steps.slice(0, 4);
+  const accent = safeHex(post?.coverColor || siteConfig.accentColor, '#0f766e');
+  const titleShort = String(post?.title || 'Practical Guide').slice(0, 62);
+  const boxes = nodes.map((label, i) => {
+    const x = 24 + i * 190;
+    const short = label.length > 21 ? label.slice(0, 19).trim() + '..' : label;
+    return `
+      ${i > 0 ? `<path d="M${x - 16} 118 L${x - 4} 118" stroke="${accent}" stroke-width="2.5" stroke-linecap="round"/><polygon points="${x - 6},113 ${x + 1},118 ${x - 6},123" fill="${accent}"/>` : ''}
+      <rect x="${x}" y="82" width="170" height="74" rx="10" fill="#18212b" stroke="${accent}" stroke-opacity="0.55" stroke-width="1.5"/>
+      <text x="${x + 14}" y="103" fill="${accent}" font-size="10.5" font-weight="700" font-family="system-ui,sans-serif">STAGE 0${i + 1}</text>
+      <text x="${x + 14}" y="128" fill="#f8fafc" font-size="12.5" font-weight="600" font-family="system-ui,sans-serif">${escapeHtml(short)}</text>
+    `;
+  }).join('');
+
+  return `
+    <figure class="article-blueprint-figure">
+      <svg viewBox="0 0 800 185" role="img" aria-label="Visual workflow blueprint for ${escapeHtml(post?.title || 'article')}">
+        <rect width="800" height="185" rx="12" fill="#0f172a"/>
+        <rect x="18" y="16" width="130" height="22" rx="11" fill="${accent}" fill-opacity="0.22"/>
+        <text x="30" y="31" fill="${accent}" font-size="11" font-weight="700" font-family="system-ui,sans-serif">${escapeHtml((post?.category || 'GUIDE').toUpperCase().slice(0, 18))}</text>
+        <text x="162" y="31" fill="#e2e8f0" font-size="13" font-weight="700" font-family="system-ui,sans-serif">${escapeHtml(titleShort)}</text>
+        <line x1="18" y1="52" x2="782" y2="52" stroke="#334155" stroke-width="1"/>
+        ${boxes}
+      </svg>
+      <figcaption>Auto-Generated Visual Guide Map &bull; ${escapeHtml(post?.title || 'Workflow Overview')}</figcaption>
+    </figure>
+  `;
+}
+
 function formatInline(s) {
   return s
     .replace(/\[([^\]]+)\]\(((?:https?:\/\/|\/)[^\s)]+)\)/g, (_, label, url) => {
@@ -733,10 +771,14 @@ function renderHomeFeed() {
   const featHost = document.getElementById('featured-post');
   const gridHost = document.getElementById('posts-grid');
   const totalLabel = document.getElementById('posts-total-label');
+  const catLabel = activeCategory === '__SAVED__' ? 'Saved Guides' : activeCategory;
+  const filterBanner = (activeCategory !== 'ALL' || q)
+    ? `<div class="active-filter-bar"><div><strong>${activeCategory !== 'ALL' ? `Category: ${escapeHtml(catLabel)}` : `Search: "${escapeHtml(searchQuery)}"`}</strong><span class="muted" style="margin-left:8px;font-size:0.86rem">(${filtered.length} ${filtered.length === 1 ? 'guide' : 'guides'})</span></div><button type="button" class="btn-outline" style="padding:6px 12px;font-size:0.84rem" onclick="navigateTo('home')">&larr; Main Page (All Guides)</button></div>`
+    : '';
   if (!filtered.length) {
-    featHost.innerHTML = '';
+    featHost.innerHTML = filterBanner;
     if (totalLabel) totalLabel.textContent = '0 guides';
-    gridHost.innerHTML = '<div class="side-card">No matching articles found yet. Try another keyword or topic.</div>';
+    gridHost.innerHTML = '<div class="side-card">No matching articles found yet. Try another keyword or tap Main Page to view all guides.</div>';
     return;
   }
 
@@ -744,7 +786,7 @@ function renderHomeFeed() {
   if (totalLabel) totalLabel.textContent = `${filtered.length} published ${filtered.length === 1 ? 'guide' : 'guides'}`;
   const fmtDate = (d) => new Date(d || Date.now()).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
-  featHost.innerHTML = `
+  featHost.innerHTML = filterBanner + `
     <article class="featured-card" onclick="openPost('${escapeHtml(first.slug)}')">
       <img class="featured-cover-img" src="${escapeHtml(getCoverImagePath(first))}" alt="${escapeHtml(first.title)}" />
       <div class="featured-banner">
@@ -1095,10 +1137,18 @@ function renderCommentsForPost(post) {
 
 window.setCategory = (cat) => {
   activeCategory = cat;
-  if (!document.getElementById('view-home').classList.contains('active')) window.navigateTo('home');
+  if (cat === 'ALL') {
+    searchQuery = '';
+    const sEl = document.getElementById('site-search');
+    if (sEl) sEl.value = '';
+  }
+  if (!document.getElementById('view-home').classList.contains('active')) {
+    window.navigateTo('home', { keepFilter: true });
+  }
   renderCategoriesAndExtras();
   renderHomeFeed();
   renderSidebarStats();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 };
 
 function updateMetaHead(title, desc, canonicalUrl, ogType = 'website') {
@@ -1215,6 +1265,7 @@ window.openPost = async (slug) => {
       <p style="margin:0;font-weight:500">${escapeHtml(post.summary || post.metaDescription || '')}</p>
     </div>
     ${takeawaysHtml}
+    ${buildArticleBlueprintFigure(post, toc)}
     ${tocHtml}
     <div class="article-content" id="article-content-body">${bodyHtml}</div>
     ${faqsHtml}
@@ -1444,10 +1495,20 @@ function updateCreatorLockUi() {
   }
 }
 
-window.navigateTo = (route) => {
+window.navigateTo = (route, options = {}) => {
   const baseUrl = (siteConfig.domainUrl || window.location.origin).replace(/\/+$/, '');
   if (route === 'home') {
     window.history.replaceState({}, '', isLocalServer ? SITE_ROOT : '/');
+    if (!options.keepFilter) {
+      activeCategory = 'ALL';
+      searchQuery = '';
+      const sEl = document.getElementById('site-search');
+      if (sEl) sEl.value = '';
+      renderCategoriesAndExtras();
+      renderHomeFeed();
+      renderSidebarStats();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
     updateMetaHead(
       `${siteConfig.siteName || 'KhanScale Pulse'} — ${siteConfig.tagline || 'AI Workflows & Digital Growth'}`,
       'Practical AI workflows, digital business guides, and original tech tutorials.',
@@ -1575,7 +1636,7 @@ document.querySelectorAll('.nav-link').forEach((btn) => btn.addEventListener('cl
 document.getElementById('nav-brand-link').addEventListener('click', (e) => { e.preventDefault(); window.navigateTo('home'); });
 document.getElementById('site-search').addEventListener('input', (e) => {
   searchQuery = e.target.value;
-  if (!document.getElementById('view-home').classList.contains('active')) window.navigateTo('home');
+  if (!document.getElementById('view-home').classList.contains('active')) window.navigateTo('home', { keepFilter: true });
   renderHomeFeed();
 });
 document.getElementById('btn-theme-toggle').addEventListener('click', () => {
@@ -2097,6 +2158,10 @@ async function runPublishArticlePipeline({ forcedTopic = '', forcedCategory = ''
           faqs: [],
           bodyMarkdown: manualBody,
         };
+
+    if (hasTopicOverlap(art.title || '', posts)) {
+      throw new Error(`Generated title "${art.title}" overlaps an existing guide on your site. Try a more specific topic angle.`);
+    }
 
     const slug = (art.slug || art.title || 'guide').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-' + Date.now().toString(36).slice(-4);
     const chosenCover = imageUrl || pickUniqueCoverPathForNewPost({
