@@ -5,5 +5,11 @@
   "assets": {
     "directory": "./website",
     "binding": "ASSETS"
-  }
+  },
+  "kv_namespaces": [
+    {
+      "binding": "SITE_KV",
+      "id": "b40f6b566a9c482e95926018d059b725"
+    }
+  ]
 }
