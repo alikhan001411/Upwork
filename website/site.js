@@ -351,18 +351,19 @@ function buildStrictContentReplyPrompt(kind, post, authorName, userPrompt, threa
   const siteName = siteConfig.siteName || 'KhanScale Pulse';
   const contactEmail = siteConfig.contactEmail || 'aliirehman74@gmail.com';
   const sys = [
-    `You are the real human editorial writer behind "${siteName}" (${contactEmail}).`,
-    'Warm, natural, human tone—never robotic or templated, and NEVER call yourself an AI or bot.',
-    'Match the reader\'s language (English, Urdu, or Roman Urdu) in 2 to 4 concise, helpful sentences.',
-    'If continuing a thread mentioning someone, respond naturally within that ongoing conversation.',
-    'STRICT RULE: Answer ONLY using information from the published article or website catalog below. Do NOT invent outside prices, claims, or off-topic details. If asked something outside this guide, warmly tell them what this guide covers and invite them to reply or email ' + contactEmail + '.',
+    `You are the real human writer, mentor, and founder behind "${siteName}" (${contactEmail}).`,
+    'Sound 100% like a thoughtful, warm human replying directly to a reader—never robotic, and NEVER call yourself an AI or bot.',
+    'Match the reader\'s exact language (English, Urdu, or Roman Urdu) and give a complete, genuinely helpful answer (3 to 5 natural sentences).',
+    'If continuing a thread mentioning someone, respond smoothly within that ongoing conversation.',
+    'Use facts from the published article and website tools/catalog first. If the reader asks ANY broader practical question or requests a NEW article topic ("mujay ye article chahiye"), DO NOT brush them off — warmly confirm their topic request is noted for future guides AND give a solid, actionable mini-answer right away!',
   ].join('\n');
 
+  const catalog = posts.slice(0, 12).map((p) => `- "${p.title}" (${p.category}): ${p.summary}`).join('\n');
   let scope = '';
   if (kind === 'comment' && post) {
-    scope = `ARTICLE TITLE: ${post.title}\nSUMMARY: ${post.summary || ''}\nCONTENT:\n${String(post.bodyMarkdown || '').slice(0, 4200)}`;
+    scope = `CURRENT ARTICLE TITLE: ${post.title}\nSUMMARY: ${post.summary || ''}\nCONTENT:\n${String(post.bodyMarkdown || '').slice(0, 3800)}\n\nOTHER SITE GUIDES:\n${catalog}`;
   } else {
-    scope = `WEBSITE: ${siteName} (${siteConfig.tagline || ''})\nPUBLISHED ARTICLES:\n${posts.slice(0, 10).map((p) => `- "${p.title}": ${p.summary}`).join('\n')}`;
+    scope = `WEBSITE: ${siteName} (${siteConfig.tagline || ''})\nFREE TOOLS: /tools\nPUBLISHED ARTICLES:\n${catalog}`;
   }
   return {
     sys,
@@ -399,7 +400,13 @@ function buildLocalGroundedReply(kind, post, authorName, userText) {
       tokens.forEach((t) => { if (cl.includes(t)) sc += 2; });
       if (sc > bestScore) { bestScore = sc; best = c; }
     }
-    if (best && bestScore >= 2) {
+    const isTopicRequest = /\b(article|guide|post|topic|tutorial|blog|likho|banaye|banao|chaye|chahie|chahiye|cover|write about)\b/i.test(lower);
+    if (isTopicRequest && bestScore < 6) {
+      return isRomanUrdu
+        ? `Bohat acha mashwara @${name}! Mainne aapki yeh article request note kar li hai — is par hum jald ek step-by-step guide website par publish karenge. Tab tak agar is mein kisi specific tool ya step ka quick answer chahiye to isi thread mein zaroor likhein!`
+        : `Great suggestion, @${name}! I've noted down this guide request for our upcoming publishing schedule. Meanwhile, reply right here with what part you're working on first and I'll share quick steps to get you started!`;
+    }
+    if (best && bestScore >= 4) {
       const short = best.length > 240 ? best.slice(0, 237).replace(/\s+\S*$/, '') + '...' : best;
       return isRomanUrdu
         ? `Shukriya @${name} sawal poochne ke liye! Is guide ke mutabiq: ${short} — Agar is step ke bare mein mazeed detail chahiye to isi thread mein reply karein.`
@@ -407,8 +414,8 @@ function buildLocalGroundedReply(kind, post, authorName, userText) {
     }
     const sum = cleanLine(post.summary || post.metaDescription || '');
     return isRomanUrdu
-      ? `Salam @${name}, comment ka shukriya! Ye guide "${post.title}" par mabni hai — ${sum} Mazeed kisi step ke bare mein poochna ho to yahin reply karein.`
-      : `Thanks for reaching out, @${name}! This guide focuses on "${post.title}" — ${sum} Reply right here in this thread anytime if you have a follow-up question!`;
+      ? `Salam @${name}, comment ka shukriya! "${post.title}" mein humne yeh covers kiya hai: ${sum} Agar aapka sawal kisi aur cheez ya step ke bare mein hai to tafseel se isi thread mein likhein — main poora jawab dene ki koshish karunga.`
+      : `Thanks for reaching out, @${name}! In "${post.title}", we cover: ${sum} Reply right in this thread with the exact detail you're looking for and I'll walk you through it!`;
   }
 
   let bestPost = null;
@@ -450,7 +457,7 @@ async function callAiTextWithAnyKey(aiKey, sys, userPrompt) {
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: sys }] },
             contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-            generationConfig: { temperature: 0.55, maxOutputTokens: 240 },
+            generationConfig: { temperature: 0.6, maxOutputTokens: 480 },
           }),
         });
         if (res.ok) {
@@ -492,8 +499,8 @@ async function callAiTextWithAnyKey(aiKey, sys, userPrompt) {
         body: JSON.stringify({
           model,
           messages: [{ role: 'system', content: sys }, { role: 'user', content: userPrompt }],
-          max_tokens: 240,
-          temperature: 0.55,
+          max_tokens: 480,
+          temperature: 0.6,
         }),
       });
       if (res.ok) {
@@ -2122,6 +2129,7 @@ function renderCreatorInbox(cloudStatus = null) {
           <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
             <input type="text" class="cr-manual-input" data-manual-kind="comment" data-manual-id="${escapeHtml(c.id)}" placeholder="Write/update custom reply as author..." style="flex:1;min-width:180px;font-size:0.84rem;padding:6px 10px" />
             <button type="button" class="btn-outline cr-manual-save" data-manual-kind="comment" data-manual-id="${escapeHtml(c.id)}" style="padding:6px 12px;font-size:0.8rem">Save Reply</button>
+            <button type="button" class="btn-outline cr-turn-topic" data-topic-text="${escapeHtml(c.text)}" style="padding:6px 12px;font-size:0.8rem">Create Guide from This</button>
           </div>
         </div>
       `).join('')
@@ -2139,6 +2147,7 @@ function renderCreatorInbox(cloudStatus = null) {
           <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
             <input type="text" class="cr-manual-input" data-manual-kind="message" data-manual-id="${escapeHtml(m.id)}" placeholder="Write/update custom reply as author..." style="flex:1;min-width:180px;font-size:0.84rem;padding:6px 10px" />
             <button type="button" class="btn-outline cr-manual-save" data-manual-kind="message" data-manual-id="${escapeHtml(m.id)}" style="padding:6px 12px;font-size:0.8rem">Save Reply</button>
+            <button type="button" class="btn-outline cr-turn-topic" data-topic-text="${escapeHtml(m.message)}" style="padding:6px 12px;font-size:0.8rem">Create Guide from This</button>
           </div>
         </div>
       `).join('')
@@ -2154,6 +2163,18 @@ function renderCreatorInbox(cloudStatus = null) {
         }).join('')
       : '<p class="muted">No subscribers yet.</p>';
   }
+
+  document.querySelectorAll('.cr-turn-topic').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const txt = btn.getAttribute('data-topic-text') || '';
+      const topicEl = document.getElementById('cr-topic');
+      if (topicEl) {
+        topicEl.value = txt.slice(0, 160);
+        topicEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        topicEl.focus();
+      }
+    });
+  });
 
   document.querySelectorAll('.cr-manual-save').forEach((btn) => {
     btn.addEventListener('click', async () => {

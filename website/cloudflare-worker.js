@@ -594,8 +594,15 @@ function buildGroundedInstantReply({ kind, posts, siteCfg, post, authorName, use
       }
     }
 
+    const isTopicRequest = /\b(article|guide|post|topic|tutorial|blog|likho|banaye|banao|chaye|chahie|chahiye|cover|write about|new post)\b/i.test(lower);
+    if (isTopicRequest && bestScore < 6) {
+      return isRomanUrdu
+        ? `Bohat acha mashwara @${name}! Mainne aapki yeh article request note kar li hai — is par hum jald ek step-by-step guide website par publish karenge. Tab tak agar is mein kisi specific tool ya step ka quick answer chahiye to isi thread mein zaroor likhein!`
+        : `Great suggestion, @${name}! I've noted down this guide request for our upcoming publishing schedule. Meanwhile, reply right here with what specific part you're trying to figure out first and I'll share quick steps to get you started!`;
+    }
+
     const isGreetingOrThanks = /\b(thanks|thank you|shukriya|nice|great|helpful|awesome|good|wow|hello|salam|hi|hey|acha|axha|zabardast|bht|bohat)\b/i.test(lower) && terms.length <= 6;
-    if (best && bestScore >= 2) {
+    if (best && bestScore >= 3) {
       const trimmed = best.length > 260 ? best.slice(0, 257).replace(/\s+\S*$/, '') + '...' : best;
       return isRomanUrdu
         ? `Shukriya @${name} sawal poochne ke liye! Is guide ke mutabiq: ${trimmed} — Agar is step ke bare mein mazeed detail chahiye to isi thread mein dobara reply karein.`
@@ -611,8 +618,8 @@ function buildGroundedInstantReply({ kind, posts, siteCfg, post, authorName, use
 
     const sum = cleanSnippetText(post.summary || post.metaDescription || '');
     return isRomanUrdu
-      ? `Salam @${name}, comment ka shukriya! Ye guide khaas tor par "${post.title}" par mabni hai — ${sum} Agar aap is topic ke kisi step ke bare mein poochna chahein to isi conversation mein reply karein, ya naye topic ke liye ${contactEmail} par email karein.`
-      : `Thanks for reaching out, @${name}! This specific guide focuses on "${post.title}" — ${sum} You can ask a follow-up question right inside this thread, or email ${contactEmail} if you'd like a new guide on another topic!`;
+      ? `Salam @${name}, comment ka shukriya! "${post.title}" mein humne yeh covers kiya hai: ${sum} Agar aapka sawal kisi aur cheez ya step ke bare mein hai to tafseel se isi thread mein likhein — main poora jawab dene ki koshish karunga.`
+      : `Thanks for reaching out, @${name}! In "${post.title}", we cover: ${sum} Reply right in this thread with the exact detail you're looking for and I'll walk you through it!`;
   }
 
   // Contact inquiry grounded across published articles
@@ -649,29 +656,30 @@ async function generateStrictHumanReply(env, origin, { kind, postSlug, postTitle
   const post = kind === 'comment'
     ? posts.find((p) => p.slug === postSlug || p.title === postTitle)
     : null;
+  const siteCatalog = (posts || []).slice(0, 12).map((p) => `- "${p.title}" (${p.category}): ${p.summary}`).join('\n');
 
   if (kind === 'comment') {
     if (post) {
       const faqText = (post.faqs || []).map((f) => `Q: ${f.q}\nA: ${f.a}`).join('\n');
-      contentScope = `CURRENT ARTICLE TITLE: ${post.title}\nCATEGORY: ${post.category}\nSUMMARY: ${post.summary}\nKEYWORDS: ${(post.keywords || []).join(', ')}\nARTICLE BODY:\n${String(post.bodyMarkdown || '').slice(0, 4500)}\n${faqText ? `\nARTICLE FAQS:\n${faqText}` : ''}`;
+      contentScope = `CURRENT ARTICLE TITLE: ${post.title}\nCATEGORY: ${post.category}\nSUMMARY: ${post.summary}\nKEYWORDS: ${(post.keywords || []).join(', ')}\nARTICLE BODY:\n${String(post.bodyMarkdown || '').slice(0, 3800)}\n${faqText ? `\nARTICLE FAQS:\n${faqText}` : ''}\n\nOTHER GUIDES ON ${siteName} (plus free tools at /tools):\n${siteCatalog}`;
     } else {
-      contentScope = `ARTICLE TITLE: ${postTitle || 'Published Guide'}`;
+      contentScope = `ARTICLE TITLE: ${postTitle || 'Published Guide'}\n\nALL GUIDES ON ${siteName}:\n${siteCatalog}`;
     }
   } else {
-    const catalog = posts.slice(0, 10).map((p) => `- "${p.title}" (${p.category}): ${p.summary}`).join('\n');
-    contentScope = `WEBSITE: ${siteName}\nTAGLINE: ${siteCfg.tagline || ''}\nCONTACT EMAIL: ${contactEmail}\nPUBLISHED ARTICLES ON THIS WEBSITE:\n${catalog}`;
+    contentScope = `WEBSITE: ${siteName}\nTAGLINE: ${siteCfg.tagline || ''}\nCONTACT EMAIL: ${contactEmail}\nFREE TOOLS PAGE: /tools (AI Time Calculator, AI Prompt Builder, Freelance Rate Calculator)\nPUBLISHED ARTICLES ON THIS WEBSITE:\n${siteCatalog}`;
   }
 
   const systemPrompt = [
-    `You are the real human editorial writer and founder behind "${siteName}" (editorial email: ${contactEmail}).`,
-    'STYLE RULES:',
-    '- Write warmly, naturally, and conversationally like a real human author replying directly to a reader. Never sound robotic, corporate, or templated, and NEVER say you are an AI, assistant, or bot.',
-    '- Match the reader\'s exact language (English, Urdu, or Roman Urdu). Keep replies concise (2 to 4 natural sentences).',
-    '- If this is a follow-up reply in a thread mentioning someone, naturally continue that exact conversation context.',
-    'STRICT CONTENT GROUNDING RULES:',
-    '- Answer ONLY based on the facts, steps, and topics covered in the published article/website context provided below.',
-    '- Do NOT invent outside claims, statistics, prices, services, or off-topic advice not present in our published content.',
-    '- If the reader asks about something NOT covered in the article/website, politely acknowledge them like a real human author, state briefly what this guide focuses on, and invite them to reply in this thread or email ' + contactEmail + '.',
+    `You are the real human writer, mentor, and founder behind "${siteName}" (${contactEmail}).`,
+    'HUMAN PERSONALITY & HELPFULNESS RULES:',
+    '- Sound 100% like a thoughtful, warm, experienced human replying personally in a comment section—never robotic, stiff, or generic, and NEVER say you are an AI, assistant, or bot.',
+    '- Match the reader\'s exact language and tone naturally (English, Urdu, or Roman Urdu).',
+    '- Give a COMPLETE, satisfying answer (3 to 5 helpful, natural sentences) so the reader genuinely gets clarity and feels cared for.',
+    '- If this is a follow-up in an ongoing thread mentioning someone, continue the exact conversation smoothly.',
+    'CONTENT & TOPIC REQUEST GUIDELINES:',
+    '- Whenever the question relates to the current article or another published guide/tool on this site, use exact steps and examples from our guides first.',
+    '- If the reader asks ANY broader practical question (how-to, tools, career/freelancing/tech advice) OR requests a NEW article topic ("mujay is par article chahiye" / "please write a guide on X"), DO NOT refuse or brush them off! Enthusiastically confirm their topic request is noted for our upcoming posts AND give them a real, genuinely useful mini-answer or actionable steps right away so they leave satisfied.',
+    '- Do NOT make up fake claims about features or links that do not exist on this website; keep practical advice honest and accurate.',
   ].join('\n');
 
   const userPrompt = [
@@ -701,15 +709,15 @@ async function generateStrictHumanReply(env, origin, { kind, postSlug, postTitle
         const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${groqKey}` },
-          signal: AbortSignal.timeout(4500),
+          signal: AbortSignal.timeout(6500),
           body: JSON.stringify({
             model,
             messages: [
               { role: 'system', content: systemPrompt },
               { role: 'user', content: userPrompt },
             ],
-            max_tokens: 240,
-            temperature: 0.55,
+            max_tokens: 480,
+            temperature: 0.6,
           }),
         });
         if (res.ok) {
@@ -742,11 +750,11 @@ async function generateStrictHumanReply(env, origin, { kind, postSlug, postTitle
         const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          signal: AbortSignal.timeout(4500),
+          signal: AbortSignal.timeout(6500),
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: systemPrompt }] },
             contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-            generationConfig: { temperature: 0.55, maxOutputTokens: 240 },
+            generationConfig: { temperature: 0.6, maxOutputTokens: 480 },
           }),
         });
         if (res.ok) {
