@@ -1058,6 +1058,27 @@ export default {
       });
     }
 
+    if (url.pathname === '/llms.txt' && request.method === 'GET') {
+      const siteCfg = await loadStaticJson(env, url.origin, '/data/site-config.json', {});
+      const posts = await loadStaticJson(env, url.origin, '/data/posts.json', []);
+      const baseUrl = (siteCfg.domainUrl || url.origin).replace(/\/+$/, '');
+      const name = siteCfg.siteName || 'KhanScale Pulse';
+      const lines = [
+        `# ${name}`,
+        `> ${siteCfg.tagline || 'Practical AI Workflows, Digital Growth & Modern Tech Guides'}`,
+        '',
+        '## Free Interactive Tools',
+        `- [Free Productivity & AI Toolkit](${baseUrl}/tools): AI Time Calculator, Prompt Builder, Freelance Rate Calculator`,
+        '',
+        '## Published Guides',
+        ...(posts || []).map((p) => `- [${p.title}](${baseUrl}/post/${encodeURIComponent(p.slug)}): ${p.summary || p.metaDescription || ''}`),
+      ];
+      return new Response(lines.join('\n') + '\n', {
+        status: 200,
+        headers: { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'public, max-age=300' },
+      });
+    }
+
     if (request.method === 'GET') {
       const cleanPath = url.pathname.replace(/\/+$/, '') || '/';
       const postMatch = cleanPath.match(/^\/post\/(.+)$/);
