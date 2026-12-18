@@ -1036,3 +1036,62 @@ input:focus, textarea:focus, select:focus {
   margin: 16px 0 18px;
 }
 
+/* In-Article Subscribe Card, Interactive Steps & Back-to-Top */
+.inline-subscribe-box {
+  margin: 22px 0;
+  padding: 18px 20px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-top: 3px solid var(--accent);
+}
+.inline-subscribe-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.inline-subscribe-row input {
+  flex: 1 1 220px;
+}
+.step-progress-pill {
+  display: inline-block;
+  margin-left: 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--accent);
+  background: var(--accent-soft);
+  padding: 2px 9px;
+  border-radius: 99px;
+}
+.article-content ol li.step-checkable {
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 6px;
+  transition: background 0.15s ease;
+}
+.article-content ol li.step-checkable:hover {
+  background: var(--surface-2);
+}
+.article-content ol li.step-checkable.step-done {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.back-top-btn {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  width: 48px;
+  height: 48px;
+  border-radius: 99px;
+  border: 1px solid var(--border-strong);
+  background: var(--accent);
+  color: #fff;
+  font-size: 1.2rem;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.18);
+  z-index: 60;
+}
+
+

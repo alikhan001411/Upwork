@@ -96,6 +96,21 @@
           </div>
 
           <div class="side-card">
+            <h3>Popular Guides</h3>
+            <div id="sidebar-popular" class="topic-list"></div>
+          </div>
+
+          <div class="side-card">
+            <h3>Free Toolkit</h3>
+            <p class="muted" style="font-size:0.85rem;margin:0 0 10px">Zero-signup utilities for daily freelance &amp; AI work:</p>
+            <div class="topic-list">
+              <button class="topic-row-btn" onclick="openToolTab('time')"><span>AI Time &amp; Savings Calculator</span><span>&rarr;</span></button>
+              <button class="topic-row-btn" onclick="openToolTab('prompt')"><span>Structured AI Prompt Builder</span><span>&rarr;</span></button>
+              <button class="topic-row-btn" onclick="openToolTab('rate')"><span>Freelance Rate Calculator</span><span>&rarr;</span></button>
+            </div>
+          </div>
+
+          <div class="side-card">
             <h3>Browse Topics</h3>
             <div id="sidebar-topics" class="topic-list"></div>
           </div>
@@ -438,7 +453,7 @@
         <div>
           <h4 class="footer-col-title">Publication &amp; Legal</h4>
           <div class="footer-col-links">
-            <button class="foot-link" onclick="navigateTo('tools')">Free AI Calculator</button>
+            <button class="foot-link" onclick="navigateTo('tools')">Free Tools Suite</button>
             <button class="foot-link" onclick="navigateTo('about')">About Us</button>
             <button class="foot-link" onclick="navigateTo('contact')">Contact Desk</button>
             <button class="foot-link" onclick="navigateTo('privacy')">Privacy Policy</button>
@@ -454,6 +469,7 @@
     </div>
   </footer>
 
+  <button type="button" id="btn-back-top" class="back-top-btn hidden" aria-label="Back to top">&uarr;</button>
   <script src="./site.js"></script>
 </body>
 </html>

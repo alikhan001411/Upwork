@@ -673,6 +673,22 @@ function renderHomeFeed() {
 
 function renderSidebarStats() {
   const cats = siteConfig.categories || ['AI & Automation', 'Online Business', 'Tech Guides', 'Productivity'];
+  const popEl = document.getElementById('sidebar-popular');
+  if (popEl && posts.length) {
+    const ranked = [...posts]
+      .sort((a, b) => {
+        const va = (analytics.pageViews || {})[`/post/${a.slug}`] || 0;
+        const vb = (analytics.pageViews || {})[`/post/${b.slug}`] || 0;
+        return vb - va;
+      })
+      .slice(0, 3);
+    popEl.innerHTML = ranked.map((p, idx) => `
+      <button class="topic-row-btn" onclick="openPost('${escapeHtml(p.slug)}')" style="text-align:left;align-items:flex-start;gap:8px">
+        <span style="font-weight:700;color:var(--accent)">0${idx + 1}</span>
+        <span style="flex:1;line-height:1.35">${escapeHtml(p.title)}</span>
+      </button>
+    `).join('');
+  }
   const topicsEl = document.getElementById('sidebar-topics');
   if (topicsEl) {
     topicsEl.innerHTML = cats.map((c) => {
@@ -996,6 +1012,8 @@ function updateMetaHead(title, desc, canonicalUrl, ogType = 'website') {
 }
 
 function updateReadProgress() {
+  const topBtn = document.getElementById('btn-back-top');
+  if (topBtn) topBtn.classList.toggle('hidden', window.scrollY < 420);
   const bar = document.getElementById('read-progress');
   const postView = document.getElementById('view-post');
   const articleEl = document.getElementById('post-reader');
@@ -1010,6 +1028,7 @@ function updateReadProgress() {
   bar.style.width = `${pct}%`;
 }
 window.addEventListener('scroll', updateReadProgress, { passive: true });
+document.getElementById('btn-back-top')?.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
 
 window.openPost = async (slug) => {
   const post = posts.find((p) => p.slug === slug);
@@ -1105,9 +1124,71 @@ window.openPost = async (slug) => {
         ${localVoted ? '✓ Thank you!' : 'Helpful'} (<span id="helpful-count">${initialCount}</span>)
       </button>
     </div>
+    <form id="inline-nl-form" class="inline-subscribe-box">
+      <strong>Get Weekly AI &amp; Growth Playbooks Free</strong>
+      <p class="muted" style="margin:4px 0 0;font-size:0.86rem">Join readers getting our newest step-by-step guides &amp; free tools straight to their inbox.</p>
+      <div class="inline-subscribe-row">
+        <input id="inline-nl-email" type="email" required placeholder="you@example.com" />
+        <button type="submit" class="btn-accent" style="width:auto">Subscribe Free</button>
+      </div>
+      <div id="inline-nl-status" class="mini-note"></div>
+    </form>
     ${authorBox}
     ${shareHtml}
   `;
+
+  // Interactive Step Checklist on ordered steps inside article
+  try {
+    const stepItems = reader.querySelectorAll('#article-content-body ol > li');
+    if (stepItems.length >= 2) {
+      const doneKey = `ks_steps_${post.slug}`;
+      let doneSet = new Set(JSON.parse(localStorage.getItem(doneKey) || '[]'));
+      const firstOl = reader.querySelector('#article-content-body ol');
+      const pill = document.createElement('div');
+      pill.className = 'muted';
+      pill.style.cssText = 'font-size:0.82rem;margin-bottom:8px';
+      const syncPill = () => {
+        pill.innerHTML = `Interactive Checklist (tap any step when done): <span class="step-progress-pill">${doneSet.size}/${stepItems.length} completed</span>`;
+      };
+      syncPill();
+      firstOl?.parentNode?.insertBefore(pill, firstOl);
+      stepItems.forEach((li, idx) => {
+        li.classList.add('step-checkable');
+        if (doneSet.has(idx)) li.classList.add('step-done');
+        li.addEventListener('click', () => {
+          if (doneSet.has(idx)) { doneSet.delete(idx); li.classList.remove('step-done'); }
+          else { doneSet.add(idx); li.classList.add('step-done'); }
+          localStorage.setItem(doneKey, JSON.stringify(Array.from(doneSet)));
+          syncPill();
+        });
+      });
+    }
+  } catch { /* ignore */ }
+
+  document.getElementById('inline-nl-form')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const email = document.getElementById('inline-nl-email')?.value.trim().toLowerCase();
+    const st = document.getElementById('inline-nl-status');
+    if (!email) return;
+    const existing = inbox.subscribers || [];
+    if (!existing.some((s) => (typeof s === 'string' ? s : s.email) === email)) {
+      inbox.subscribers = [{ email, subscribedAt: new Date().toISOString() }, ...existing];
+    }
+    if (isLocalServer) {
+      await saveSiteFile('data/inbox.json', inbox);
+    } else {
+      try {
+        await fetch('/api/public/subscribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email }),
+        });
+      } catch { /* ignore */ }
+      localStorage.setItem('ks_site_inbox_local', JSON.stringify(inbox));
+    }
+    document.getElementById('inline-nl-email').value = '';
+    if (st) st.textContent = 'Subscribed! Welcome to KhanScale Pulse.';
+  });
 
   let readerFontPct = Number(localStorage.getItem('ks_reader_font_pct') || 100);
   const applyReaderFont = () => {
@@ -1356,17 +1437,19 @@ function updateRateCalculator() {
   document.getElementById(id)?.addEventListener('input', updateRateCalculator);
 });
 
-document.querySelectorAll('[data-tool-tab]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const target = btn.getAttribute('data-tool-tab');
-    document.querySelectorAll('[data-tool-tab]').forEach((b) => b.classList.toggle('active', b === btn));
-    ['time', 'prompt', 'rate'].forEach((name) => {
-      document.getElementById(`tool-panel-${name}`)?.classList.toggle('hidden', name !== target);
-    });
-    if (target === 'time') updateToolsCalculator();
-    if (target === 'prompt') updatePromptBuilder();
-    if (target === 'rate') updateRateCalculator();
+window.openToolTab = (target) => {
+  window.navigateTo('tools');
+  document.querySelectorAll('[data-tool-tab]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-tool-tab') === target));
+  ['time', 'prompt', 'rate'].forEach((name) => {
+    document.getElementById(`tool-panel-${name}`)?.classList.toggle('hidden', name !== target);
   });
+  if (target === 'time') updateToolsCalculator();
+  if (target === 'prompt') updatePromptBuilder();
+  if (target === 'rate') updateRateCalculator();
+};
+
+document.querySelectorAll('[data-tool-tab]').forEach((btn) => {
+  btn.addEventListener('click', () => window.openToolTab(btn.getAttribute('data-tool-tab')));
 });
 
 document.getElementById('btn-pb-copy')?.addEventListener('click', async () => {
