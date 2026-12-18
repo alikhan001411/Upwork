@@ -239,8 +239,27 @@
                 <input id="cr-gh-repo" type="text" placeholder="alikhan001411/Upwork" />
               </div>
             </div>
-            <label>Optional Product/Hero Image URL (leave blank for automatic editorial illustration + tool diagrams)</label>
-            <input id="cr-image-url" type="url" placeholder="https://... (optional)" />
+            <div class="contact-grid">
+              <div>
+                <label>Article Cover Picture</label>
+                <select id="cr-cover-theme" style="width:100%;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text)">
+                  <option value="auto">Auto-Match Unique Picture to Topic (Recommended)</option>
+                  <option value="freelance-client">Freelancer &amp; Client Desk</option>
+                  <option value="student-study">Student Study &amp; Research</option>
+                  <option value="ecommerce-support">Online Store &amp; Support</option>
+                  <option value="developer-workflow">Automation &amp; SaaS Workflow</option>
+                  <option value="ai-security">AI Security &amp; Privacy</option>
+                  <option value="online-business">Online Business &amp; SEO Growth</option>
+                  <option value="productivity">Meetings, Notes &amp; Productivity</option>
+                  <option value="tech-guides">Tech Hardware &amp; Software Guides</option>
+                  <option value="ai-automation">General AI &amp; Neural Automation</option>
+                </select>
+              </div>
+              <div>
+                <label>Or Paste Custom Image URL (optional)</label>
+                <input id="cr-image-url" type="url" placeholder="https://... (overrides auto-match)" />
+              </div>
+            </div>
             <label>Manual Article Content (only needed if AI Key is blank)</label>
             <textarea id="cr-manual-body" rows="4" placeholder="## Heading&#10;Write your guide here if publishing without an AI key..."></textarea>
             <div style="display:flex;gap:10px;flex-wrap:wrap">

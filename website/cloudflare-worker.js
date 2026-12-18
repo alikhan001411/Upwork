@@ -77,14 +77,66 @@ function sanitizeUrlSsr(rawUrl) {
   return '';
 }
 
+const COVER_THEMES_SSR = {
+  'ai-security': 'cover-ai-security.jpg',
+  'student-study': 'cover-student-study.jpg',
+  'freelance-client': 'cover-freelance-client.jpg',
+  'ecommerce-support': 'cover-ecommerce-support.jpg',
+  'developer-workflow': 'cover-developer-workflow.jpg',
+  'online-business': 'cover-online-business.jpg',
+  'productivity': 'cover-productivity.jpg',
+  'tech-guides': 'cover-tech-guides.jpg',
+  'ai-automation': 'cover-ai-automation.jpg',
+};
+
+const COVER_THEME_LABELS_SSR = {
+  'ai-security': 'AI Security & Provenance',
+  'student-study': 'Student Research & Study Workspace',
+  'freelance-client': 'Solo Freelancer Client Desk',
+  'ecommerce-support': 'Online Store & Support Operations',
+  'developer-workflow': 'Automation Pipeline & SaaS Stack',
+  'online-business': 'Digital Business & SEO Growth',
+  'productivity': 'Meeting Notes & Deep Focus',
+  'tech-guides': 'Practical Tech & Cloud Setup',
+  'ai-automation': 'AI Systems & Smart Workflows',
+};
+
+function getCoverThemeIdSsr(post) {
+  const explicit = String(post?.coverTheme || '').trim().toLowerCase();
+  if (explicit && COVER_THEMES_SSR[explicit]) return explicit;
+  const titleSlug = `${post?.title || ''} ${post?.slug || ''} ${(post?.keywords || []).join(' ')} ${post?.summary || ''}`.toLowerCase();
+  const cat = String(post?.category || '').toLowerCase();
+
+  if (/\b(synthid|watermark|security|privacy|encrypt\w*|detect\w*|scam|cyber\w*|guard|provenance)\b/.test(titleSlug)) return 'ai-security';
+  if (/\b(students?|college|university|study|studying|exams?|academic|homework|campus|scholarships?)\b/.test(titleSlug)) return 'student-study';
+  if (/\b(stores?|shopify|ecommerce|e-commerce|customer support|support tickets?|buyers?|retail|carts?)\b/.test(titleSlug)) return 'ecommerce-support';
+  if (/\b(meetings?|calendars?|habits?|focus|notes|hours|schedules?|time[- ]sav\w*)\b/.test(titleSlug)) return 'productivity';
+  if (/\b(seo|search signals?|adsense|newsletters?|monetiz\w*|blog growth|organic|email lists?)\b/.test(titleSlug)) return 'online-business';
+  if (cat.includes('tech') || /\b(zapier|make\.com|pipelines?|apis?|webhooks?|developers?|coding|software)\b/.test(titleSlug)) return 'developer-workflow';
+  if (/\b(freelanc\w*|upwork|fiverr|solo|invoices?|proposals?|clients?|agenc(?:y|ies))\b/.test(titleSlug)) return 'freelance-client';
+  if (cat.includes('business')) return 'online-business';
+  if (cat.includes('productiv')) return 'productivity';
+
+  const pool = Object.keys(COVER_THEMES_SSR);
+  const key = String(post?.slug || post?.title || 'guide');
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) hash = ((hash << 5) - hash + key.charCodeAt(i)) | 0;
+  return pool[Math.abs(hash) % pool.length];
+}
+
 function getCoverImagePathSsr(post) {
   const custom = sanitizeUrlSsr(post?.coverImage);
   if (custom) return custom;
-  const cat = String(post?.category || '').toLowerCase();
-  if (cat.includes('business')) return '/assets/cover-online-business.jpg';
-  if (cat.includes('tech')) return '/assets/cover-tech-guides.jpg';
-  if (cat.includes('productiv')) return '/assets/cover-productivity.jpg';
-  return '/assets/cover-ai-automation.jpg';
+  const themeId = getCoverThemeIdSsr(post);
+  return `/assets/${COVER_THEMES_SSR[themeId] || 'cover-ai-automation.jpg'}`;
+}
+
+function getCoverThemeLabelSsr(coverPath, post) {
+  const clean = String(coverPath || '').toLowerCase();
+  for (const [id, file] of Object.entries(COVER_THEMES_SSR)) {
+    if (clean.includes(file)) return COVER_THEME_LABELS_SSR[id];
+  }
+  return COVER_THEME_LABELS_SSR[getCoverThemeIdSsr(post)] || 'Editorial Concept';
 }
 
 function formatInlineSsr(s) {
@@ -310,7 +362,7 @@ async function renderSeoHtmlResponse(env, url, routeInfo) {
         <span class="tag-pill">${escapeHtml(post.category || 'Guide')}</span>
         <h1 style="font-size:2.2rem;margin-bottom:10px">${escapeHtml(post.title)}</h1>
         <p class="muted" style="margin-bottom:0">By ${escapeHtml(post.author || 'Editorial Team')} &bull; ${escapeHtml(formatDateSsr(post.publishedAt))} &bull; ${post.readMinutes || 5} min read</p>
-        <figure class="article-hero-figure"><img src="${escapeHtml(coverRel)}" alt="${escapeHtml(post.title)}" /><figcaption>${escapeHtml(post.category || 'Guide')} &bull; Editorial Illustration</figcaption></figure>
+        <figure class="article-hero-figure"><img src="${escapeHtml(coverRel)}" alt="${escapeHtml(post.title)}" /><figcaption>${escapeHtml(post.category || 'Guide')} &bull; Visual Concept: ${escapeHtml(getCoverThemeLabelSsr(coverRel, post))}</figcaption></figure>
         <div class="article-lead-callout"><p style="margin:0;font-weight:500">${escapeHtml(post.summary || post.metaDescription || '')}</p></div>
         ${takeawaysHtml}
         ${tocHtml}
@@ -434,8 +486,31 @@ function classifyTrendCategory(title) {
   return 'AI & Automation';
 }
 
+function topicTokensSsr(str) {
+  const stop = new Set(['the', 'and', 'for', 'with', 'how', 'best', 'free', 'tools', 'guide', 'your', 'that', 'this', 'from', 'into', 'using', 'without', '2025', '2026', '2027', 'authoritative', 'complete']);
+  return Array.from(new Set(
+    String(str || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 3 && !stop.has(w))
+  ));
+}
+
+function hasTopicOverlapSsr(candidateTopic, existingPosts) {
+  const cand = topicTokensSsr(candidateTopic);
+  if (cand.length < 2) return false;
+  const candSet = new Set(cand);
+  return (existingPosts || []).some((p) => {
+    const pt = topicTokensSsr(p.title || p.slug || '');
+    if (!pt.length) return false;
+    const shared = pt.filter((w) => candSet.has(w)).length;
+    const minLen = Math.min(cand.length, pt.length);
+    return minLen > 0 && (shared / minLen) >= 0.5;
+  });
+}
+
 async function fetchLiveTrendingTopics(posts) {
-  const existingTitles = (posts || []).map((p) => String(p.title || '').toLowerCase());
   const rawSignals = [];
 
   const withTimeout = (p, ms = 3500) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
@@ -476,6 +551,7 @@ async function fetchLiveTrendingTopics(posts) {
     { source: 'High-Intent Search', topic: 'How Small Agencies Automate Client Onboarding with Free Zapier Alternatives', boost: 3 },
     { source: 'High-Intent Search', topic: 'Free AI Research Assistants Compared for Faster Fact-Checked Writing', boost: 3 },
     { source: 'High-Intent Search', topic: 'Zero-Cost Email Newsletter Automation Stack for Solo Creators', boost: 3 },
+    { source: 'High-Intent Search', topic: 'How Students Use NotebookLM and Perplexity for Exam Prep Without Plagiarism', boost: 3 },
   ];
 
   const merged = [...rawSignals, ...evergreenBackups];
@@ -487,8 +563,7 @@ async function fetchLiveTrendingTopics(posts) {
     if (!clean || clean.length < 8) continue;
     const key = clean.toLowerCase();
     if (seen.has(key)) continue;
-    const alreadyCovered = existingTitles.some((et) => et.includes(key.slice(0, 22)) || key.includes(et.slice(0, 22)));
-    if (alreadyCovered) continue;
+    if (hasTopicOverlapSsr(clean, posts)) continue;
     seen.add(key);
 
     let score = item.boost || 2;
