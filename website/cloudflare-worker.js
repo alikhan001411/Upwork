@@ -142,7 +142,13 @@ const CREATOR_CONSOLE_HTML = `
         <div>
           <label for="cr-cover-theme">Article Cover Picture</label>
           <select id="cr-cover-theme" style="width:100%;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text)">
-            <option value="auto">Auto-Match Unique Picture to Topic (Recommended)</option>
+            <option value="auto">Auto-Match Unique Picture to Topic (Recommended — 15 Covers)</option>
+            <option value="inbox-email">Email Inbox, Labels &amp; Filters</option>
+            <option value="calendar-focus">Weekly Planning &amp; Deep Focus</option>
+            <option value="freelance-invoice">Freelance Proposals &amp; Invoicing</option>
+            <option value="digital-marketing">Newsletter &amp; Digital Marketing Growth</option>
+            <option value="privacy-security">Online Privacy, Passwords &amp; Backups</option>
+            <option value="content-writing">Editorial Writing &amp; Research</option>
             <option value="freelance-client">Freelancer &amp; Client Desk</option>
             <option value="student-study">Student Study &amp; Research</option>
             <option value="ecommerce-support">Online Store &amp; Support</option>
@@ -276,6 +282,12 @@ function sanitizeUrlSsr(rawUrl) {
 }
 
 const COVER_THEMES_SSR = {
+  'inbox-email': 'cover-inbox-email.jpg',
+  'calendar-focus': 'cover-calendar-focus.jpg',
+  'freelance-invoice': 'cover-freelance-invoice.jpg',
+  'digital-marketing': 'cover-digital-marketing.jpg',
+  'privacy-security': 'cover-privacy-security.jpg',
+  'content-writing': 'cover-content-writing.jpg',
   'ai-security': 'cover-ai-security.jpg',
   'student-study': 'cover-student-study.jpg',
   'freelance-client': 'cover-freelance-client.jpg',
@@ -288,6 +300,12 @@ const COVER_THEMES_SSR = {
 };
 
 const COVER_THEME_LABELS_SSR = {
+  'inbox-email': 'Email Inbox, Labels & Filters',
+  'calendar-focus': 'Weekly Planning & Deep Focus',
+  'freelance-invoice': 'Freelance Proposals & Invoicing',
+  'digital-marketing': 'Newsletter & Digital Marketing Growth',
+  'privacy-security': 'Online Privacy, Passwords & Backups',
+  'content-writing': 'Editorial Writing & Research',
   'ai-security': 'AI Security & Provenance',
   'student-study': 'Student Research & Study Workspace',
   'freelance-client': 'Solo Freelancer Client Desk',
@@ -305,15 +323,26 @@ function getCoverThemeIdSsr(post) {
   const titleSlug = `${post?.title || ''} ${post?.slug || ''} ${(post?.keywords || []).join(' ')} ${post?.summary || ''}`.toLowerCase();
   const cat = String(post?.category || '').toLowerCase();
 
-  if (/\b(synthid|watermark|security|privacy|encrypt\w*|detect\w*|scam|cyber\w*|guard|provenance)\b/.test(titleSlug)) return 'ai-security';
-  if (/\b(students?|college|university|study|studying|exams?|academic|homework|campus|scholarships?)\b/.test(titleSlug)) return 'student-study';
-  if (/\b(stores?|shopify|ecommerce|e-commerce|customer support|support tickets?|buyers?|retail|carts?)\b/.test(titleSlug)) return 'ecommerce-support';
-  if (/\b(meetings?|calendars?|habits?|focus|notes|hours|schedules?|time[- ]sav\w*)\b/.test(titleSlug)) return 'productivity';
-  if (/\b(seo|search signals?|adsense|newsletters?|monetiz\w*|blog growth|organic|email lists?)\b/.test(titleSlug)) return 'online-business';
-  if (cat.includes('tech') || /\b(zapier|make\.com|pipelines?|apis?|webhooks?|developers?|coding|software)\b/.test(titleSlug)) return 'developer-workflow';
-  if (/\b(freelanc\w*|upwork|fiverr|solo|invoices?|proposals?|clients?|agenc(?:y|ies))\b/.test(titleSlug)) return 'freelance-client';
+  if (/\b(gmail|inbox zero|inbox|email filters?|email labels?|email organization|email cleanup|outlook|mail triage)\b/.test(titleSlug)) return 'inbox-email';
+  if (/\b(synthid|watermark|provenance|deepfake|ai detect\w*|guardrails?|hallucinat\w*)\b/.test(titleSlug)) return 'ai-security';
+  if (/\b(passwords?|2fa|two[- ]factor|passkeys?|backups?|vpn|encrypt\w*|phishing|cyber\w*|data privacy|account security|privacy)\b/.test(titleSlug)) return 'privacy-security';
+  if (/\b(students?|college|university|study|studying|exams?|academic|homework|campus|scholarships?|notebooklm|flashcards?)\b/.test(titleSlug)) return 'student-study';
+  if (/\b(stores?|shopify|ecommerce|e-commerce|customer support|support tickets?|buyers?|retail|carts?|woocommerce)\b/.test(titleSlug)) return 'ecommerce-support';
+  if (/\b(invoices?|invoicing|proposals?|contracts?|billing|scope creep|retainers?|payments?|bookkeep\w*)\b/.test(titleSlug)) return 'freelance-invoice';
+  if (/\b(calendar|time[- ]block\w*|weekly plan\w*|deep focus|distract\w*|pomodoro|blocker|habits?|morning routine|focus)\b/.test(titleSlug)) return 'calendar-focus';
+  if (/\b(digital marketing|email marketing|email lists?|newsletters?|subscribers?|social media|audience|campaigns?|traffic|funnel|landing page)\b/.test(titleSlug)) return 'digital-marketing';
+  if (/\b(seo|search signals?|adsense|monetiz\w*|blog growth|organic|affiliate|side hustle|digital products?)\b/.test(titleSlug)) return 'online-business';
+  if (/\b(writing|outlines?|editing|proofread\w*|blog(?:ging)?|content briefs?|copywrit\w*|storytelling)\b/.test(titleSlug)) return 'content-writing';
+  if (/\b(freelanc\w*|upwork|fiverr|solo|clients?|agenc(?:y|ies)|onboarding)\b/.test(titleSlug)) return 'freelance-client';
+  if (/\b(meetings?|notes|hours|schedules?|time[- ]sav\w*|admin|task board|trello|notion|checklists?)\b/.test(titleSlug)) return 'productivity';
+  if (/\b(zapier|make\.com|pipelines?|apis?|webhooks?|developers?|coding|software|n8n|scripts?)\b/.test(titleSlug)) return 'developer-workflow';
+
+  if (cat.includes('marketing')) return 'digital-marketing';
+  if (cat.includes('freelanc')) return 'freelance-invoice';
   if (cat.includes('business')) return 'online-business';
-  if (cat.includes('productiv')) return 'productivity';
+  if (cat.includes('productiv')) return 'calendar-focus';
+  if (cat.includes('tech')) return 'tech-guides';
+  if (cat.includes('ai')) return 'ai-automation';
 
   const pool = Object.keys(COVER_THEMES_SSR);
   const key = String(post?.slug || post?.title || 'guide');

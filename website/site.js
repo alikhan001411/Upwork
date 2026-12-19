@@ -35,6 +35,12 @@ function sanitizeUrl(rawUrl) {
 }
 
 const COVER_THEMES = {
+  'inbox-email': 'cover-inbox-email.jpg',
+  'calendar-focus': 'cover-calendar-focus.jpg',
+  'freelance-invoice': 'cover-freelance-invoice.jpg',
+  'digital-marketing': 'cover-digital-marketing.jpg',
+  'privacy-security': 'cover-privacy-security.jpg',
+  'content-writing': 'cover-content-writing.jpg',
   'ai-security': 'cover-ai-security.jpg',
   'student-study': 'cover-student-study.jpg',
   'freelance-client': 'cover-freelance-client.jpg',
@@ -47,6 +53,12 @@ const COVER_THEMES = {
 };
 
 const COVER_THEME_LABELS = {
+  'inbox-email': 'Email Inbox, Labels & Filters',
+  'calendar-focus': 'Weekly Planning & Deep Focus',
+  'freelance-invoice': 'Freelance Proposals & Invoicing',
+  'digital-marketing': 'Newsletter & Digital Marketing Growth',
+  'privacy-security': 'Online Privacy, Passwords & Backups',
+  'content-writing': 'Editorial Writing & Research',
   'ai-security': 'AI Security & Provenance',
   'student-study': 'Student Research & Study Workspace',
   'freelance-client': 'Solo Freelancer Client Desk',
@@ -58,21 +70,40 @@ const COVER_THEME_LABELS = {
   'ai-automation': 'AI Systems & Smart Workflows',
 };
 
+function getCoverThemeIdByPath(coverPath) {
+  const clean = String(coverPath || '').toLowerCase();
+  for (const [id, file] of Object.entries(COVER_THEMES)) {
+    if (clean.includes(file)) return id;
+  }
+  return '';
+}
+
 function getCoverThemeId(post) {
   const explicit = String(post?.coverTheme || '').trim().toLowerCase();
   if (explicit && COVER_THEMES[explicit]) return explicit;
   const titleSlug = `${post?.title || ''} ${post?.slug || ''} ${(post?.keywords || []).join(' ')} ${post?.summary || ''}`.toLowerCase();
   const cat = String(post?.category || '').toLowerCase();
 
-  if (/\b(synthid|watermark|security|privacy|encrypt\w*|detect\w*|scam|cyber\w*|guard|provenance)\b/.test(titleSlug)) return 'ai-security';
-  if (/\b(students?|college|university|study|studying|exams?|academic|homework|campus|scholarships?)\b/.test(titleSlug)) return 'student-study';
-  if (/\b(stores?|shopify|ecommerce|e-commerce|customer support|support tickets?|buyers?|retail|carts?)\b/.test(titleSlug)) return 'ecommerce-support';
-  if (/\b(meetings?|calendars?|habits?|focus|notes|hours|schedules?|time[- ]sav\w*)\b/.test(titleSlug)) return 'productivity';
-  if (/\b(seo|search signals?|adsense|newsletters?|monetiz\w*|blog growth|organic|email lists?)\b/.test(titleSlug)) return 'online-business';
-  if (cat.includes('tech') || /\b(zapier|make\.com|pipelines?|apis?|webhooks?|developers?|coding|software)\b/.test(titleSlug)) return 'developer-workflow';
-  if (/\b(freelanc\w*|upwork|fiverr|solo|invoices?|proposals?|clients?|agenc(?:y|ies))\b/.test(titleSlug)) return 'freelance-client';
+  if (/\b(gmail|inbox zero|inbox|email filters?|email labels?|email organization|email cleanup|outlook|mail triage)\b/.test(titleSlug)) return 'inbox-email';
+  if (/\b(synthid|watermark|provenance|deepfake|ai detect\w*|guardrails?|hallucinat\w*)\b/.test(titleSlug)) return 'ai-security';
+  if (/\b(passwords?|2fa|two[- ]factor|passkeys?|backups?|vpn|encrypt\w*|phishing|cyber\w*|data privacy|account security|privacy)\b/.test(titleSlug)) return 'privacy-security';
+  if (/\b(students?|college|university|study|studying|exams?|academic|homework|campus|scholarships?|notebooklm|flashcards?)\b/.test(titleSlug)) return 'student-study';
+  if (/\b(stores?|shopify|ecommerce|e-commerce|customer support|support tickets?|buyers?|retail|carts?|woocommerce)\b/.test(titleSlug)) return 'ecommerce-support';
+  if (/\b(invoices?|invoicing|proposals?|contracts?|billing|scope creep|retainers?|payments?|bookkeep\w*)\b/.test(titleSlug)) return 'freelance-invoice';
+  if (/\b(calendar|time[- ]block\w*|weekly plan\w*|deep focus|distract\w*|pomodoro|blocker|habits?|morning routine|focus)\b/.test(titleSlug)) return 'calendar-focus';
+  if (/\b(digital marketing|email marketing|email lists?|newsletters?|subscribers?|social media|audience|campaigns?|traffic|funnel|landing page)\b/.test(titleSlug)) return 'digital-marketing';
+  if (/\b(seo|search signals?|adsense|monetiz\w*|blog growth|organic|affiliate|side hustle|digital products?)\b/.test(titleSlug)) return 'online-business';
+  if (/\b(writing|outlines?|editing|proofread\w*|blog(?:ging)?|content briefs?|copywrit\w*|storytelling)\b/.test(titleSlug)) return 'content-writing';
+  if (/\b(freelanc\w*|upwork|fiverr|solo|clients?|agenc(?:y|ies)|onboarding)\b/.test(titleSlug)) return 'freelance-client';
+  if (/\b(meetings?|notes|hours|schedules?|time[- ]sav\w*|admin|task board|trello|notion|checklists?)\b/.test(titleSlug)) return 'productivity';
+  if (/\b(zapier|make\.com|pipelines?|apis?|webhooks?|developers?|coding|software|n8n|scripts?)\b/.test(titleSlug)) return 'developer-workflow';
+
+  if (cat.includes('marketing')) return 'digital-marketing';
+  if (cat.includes('freelanc')) return 'freelance-invoice';
   if (cat.includes('business')) return 'online-business';
-  if (cat.includes('productiv')) return 'productivity';
+  if (cat.includes('productiv')) return 'calendar-focus';
+  if (cat.includes('tech')) return 'tech-guides';
+  if (cat.includes('ai')) return 'ai-automation';
 
   const pool = Object.keys(COVER_THEMES);
   const key = String(post?.slug || post?.title || 'guide');
@@ -121,7 +152,17 @@ function hasTopicOverlap(candidateTopic, existingPosts) {
   });
 }
 
-function pickUniqueCoverPathForNewPost(postDraft, requestedTheme = 'auto') {
+function getCategoryCoverFallbacks(category) {
+  const cat = String(category || '').toLowerCase();
+  if (cat.includes('productiv')) return ['calendar-focus', 'inbox-email', 'productivity', 'content-writing', 'developer-workflow'];
+  if (cat.includes('freelanc')) return ['freelance-invoice', 'freelance-client', 'calendar-focus', 'content-writing', 'online-business'];
+  if (cat.includes('marketing')) return ['digital-marketing', 'online-business', 'content-writing', 'inbox-email', 'ecommerce-support'];
+  if (cat.includes('business')) return ['online-business', 'digital-marketing', 'ecommerce-support', 'freelance-invoice', 'content-writing'];
+  if (cat.includes('tech')) return ['tech-guides', 'privacy-security', 'ai-security', 'developer-workflow', 'ai-automation'];
+  return ['ai-automation', 'developer-workflow', 'content-writing', 'productivity', 'ai-security', 'student-study'];
+}
+
+function pickUniqueCoverPathForNewPost(postDraft, requestedTheme = 'auto', existingPostsOverride = null) {
   const prefix = SITE_ROOT === '/site/' ? '/site/' : '/';
   if (requestedTheme && requestedTheme !== 'auto' && COVER_THEMES[requestedTheme]) {
     return `${prefix}assets/${COVER_THEMES[requestedTheme]}`;
@@ -129,17 +170,46 @@ function pickUniqueCoverPathForNewPost(postDraft, requestedTheme = 'auto') {
   const preferredId = (postDraft?.coverTheme && COVER_THEMES[postDraft.coverTheme])
     ? postDraft.coverTheme
     : getCoverThemeId(postDraft);
-  const recentFiles = new Set((posts || []).slice(0, 4).map((p) => {
-    const path = getCoverImagePath(p);
-    return path.split('/').pop();
-  }));
+
+  // Count usage across ALL existing posts so covers never duplicate unnecessarily
+  const allPosts = Array.isArray(existingPostsOverride) ? existingPostsOverride : (posts || []);
+  const usageCounts = new Map();
+  const lastUsedIndex = new Map();
+  allPosts.forEach((p, idx) => {
+    const file = getCoverImagePath(p).split('/').pop();
+    if (!file) return;
+    usageCounts.set(file, (usageCounts.get(file) || 0) + 1);
+    if (!lastUsedIndex.has(file)) lastUsedIndex.set(file, idx);
+  });
+
   const preferredFile = COVER_THEMES[preferredId];
-  if (preferredFile && !recentFiles.has(preferredFile)) {
+  if (preferredFile && !usageCounts.has(preferredFile)) {
     return `${prefix}assets/${preferredFile}`;
   }
-  const pool = Object.values(COVER_THEMES);
-  const unused = pool.find((f) => !recentFiles.has(f));
-  return `${prefix}assets/${unused || preferredFile || 'cover-ai-automation.jpg'}`;
+
+  // Try unused covers closely related to the article's category first
+  const relatedIds = getCategoryCoverFallbacks(postDraft?.category);
+  for (const id of relatedIds) {
+    const f = COVER_THEMES[id];
+    if (f && !usageCounts.has(f)) return `${prefix}assets/${f}`;
+  }
+
+  // Next, pick any remaining unused cover from the full 15-cover pool
+  const allFiles = Object.values(COVER_THEMES);
+  const unused = allFiles.find((f) => !usageCounts.has(f));
+  if (unused) return `${prefix}assets/${unused}`;
+
+  // Only once all 15 covers have been used: choose least-used, then oldest-used
+  const ranked = allFiles.slice().sort((a, b) => {
+    const countDiff = (usageCounts.get(a) || 0) - (usageCounts.get(b) || 0);
+    if (countDiff !== 0) return countDiff;
+    const ageDiff = (lastUsedIndex.get(b) ?? -1) - (lastUsedIndex.get(a) ?? -1);
+    if (ageDiff !== 0) return ageDiff;
+    if (a === preferredFile) return -1;
+    if (b === preferredFile) return 1;
+    return 0;
+  });
+  return `${prefix}assets/${ranked[0] || preferredFile || 'cover-ai-automation.jpg'}`;
 }
 
 function buildArticleBlueprintFigure(post, toc = []) {
@@ -2348,13 +2418,13 @@ function runArticleQualityCheck(draft, existingPosts = []) {
   }
 
   // 9. Cover image presence & uniqueness (5 pts)
-  const recentCovers = new Set((existingPosts || []).slice(0, 3).map((p) => String(p.coverImage || '').split('/').pop()).filter(Boolean));
+  const usedCovers = new Set((existingPosts || []).map((p) => String(p.coverImage || '').split('/').pop()).filter(Boolean));
   const curCoverFile = coverImage.split('/').pop();
   if (!coverImage) {
     checks.push({ label: 'Cover Image', status: 'fail', detail: 'Missing cover image URL/asset.' });
-  } else if (curCoverFile && recentCovers.has(curCoverFile)) {
+  } else if (curCoverFile && usedCovers.has(curCoverFile)) {
     autoScore += 2;
-    checks.push({ label: 'Cover Image', status: 'warn', detail: `Same image (${curCoverFile}) used in recent 3 posts.` });
+    checks.push({ label: 'Cover Image', status: 'warn', detail: `Same image (${curCoverFile}) is already used on another article.` });
   } else {
     autoScore += 5;
     checks.push({ label: 'Cover Image', status: 'pass', detail: `Unique cover assigned (${curCoverFile || 'custom URL'}).` });
@@ -2519,6 +2589,9 @@ async function runGenerateDraftPipeline({ forcedTopic = '', forcedCategory = '' 
       summary: art.summary || '',
       coverTheme: art.coverTheme || (coverTheme !== 'auto' ? coverTheme : ''),
     }, coverTheme);
+    const resolvedThemeId = (coverTheme !== 'auto' && COVER_THEMES[coverTheme])
+      ? coverTheme
+      : (getCoverThemeIdByPath(chosenCover) || art.coverTheme || '');
 
     pendingDraft = {
       id: 'post_' + Date.now().toString(36),
@@ -2532,7 +2605,7 @@ async function runGenerateDraftPipeline({ forcedTopic = '', forcedCategory = '' 
       readMinutes: art.readMinutes || 6,
       coverColor: safeHex(siteConfig.accentColor, '#0f766e'),
       coverImage: chosenCover,
-      ...(art.coverTheme || coverTheme !== 'auto' ? { coverTheme: coverTheme !== 'auto' ? coverTheme : art.coverTheme } : {}),
+      ...(resolvedThemeId ? { coverTheme: resolvedThemeId } : {}),
       summary: art.summary || art.metaDescription || '',
       bodyMarkdown: art.bodyMarkdown || '',
       faqs: Array.isArray(art.faqs) ? art.faqs : [],
