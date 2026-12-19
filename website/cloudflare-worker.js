@@ -20,6 +20,30 @@ function jsonRes(data, status = 200, extraHeaders = {}) {
   });
 }
 
+function safeEqual(a, b) {
+  const sa = String(a ?? '');
+  const sb = String(b ?? '');
+  if (!sa || !sb) return false;
+  const maxLen = Math.max(sa.length, sb.length);
+  let diff = sa.length ^ sb.length;
+  for (let i = 0; i < maxLen; i++) {
+    diff |= (sa.charCodeAt(i % sa.length) ^ sb.charCodeAt(i % sb.length));
+  }
+  return diff === 0;
+}
+
+function checkCreatorAuth(request, env) {
+  const expected = String(env.CREATOR_PIN || '').trim();
+  if (!expected) {
+    return jsonRes({ error: 'Server security setup pending: add CREATOR_PIN in Cloudflare Worker Secrets.' }, 503);
+  }
+  const provided = String(request.headers.get('X-Creator-Pin') || '').trim();
+  if (!safeEqual(provided, expected)) {
+    return jsonRes({ error: 'Unauthorized: invalid Creator PIN.' }, 401);
+  }
+  return null;
+}
+
 async function kvGetJson(env, key, fallback) {
   if (env.SITE_KV) {
     try {
@@ -476,15 +500,36 @@ async function renderSeoHtmlResponse(env, url, routeInfo) {
   }
 
   if (routeInfo.type === 'home' || status === 404) {
+    const cats = Array.isArray(siteCfg.categories) && siteCfg.categories.length
+      ? siteCfg.categories
+      : ['AI & Automation', 'Online Business', 'Tech Guides', 'Productivity'];
     if (Array.isArray(posts) && posts.length) {
       const [first, ...rest] = posts;
       const firstImg = getCoverImagePathSsr(first);
       const featHtml = `<article class="featured-card"><img class="featured-cover-img" src="${escapeHtml(firstImg)}" alt="${escapeHtml(first.title)}" /><div class="featured-banner"><span class="tag-pill">${escapeHtml(first.category || 'Featured')}</span><h2 style="font-size:1.95rem;margin-bottom:10px"><a href="/post/${encodeURIComponent(first.slug)}" style="color:inherit;text-decoration:none">${escapeHtml(first.title)}</a></h2><p class="featured-meta">By ${escapeHtml(first.author || 'Editorial Team')} &bull; ${escapeHtml(formatDateSsr(first.publishedAt))} &bull; ${first.readMinutes || 5} min read</p></div><div class="featured-body"><p class="muted" style="margin:0;font-size:1rem;line-height:1.65">${escapeHtml(first.summary || first.metaDescription || '')}</p><a href="/post/${encodeURIComponent(first.slug)}" class="read-more-link" style="text-decoration:none">Continue reading &rarr;</a></div></article>`;
       const gridHtml = rest.map((p) => `<article class="post-card"><div><img class="card-thumb-img" src="${escapeHtml(getCoverImagePathSsr(p))}" alt="${escapeHtml(p.title)}" loading="lazy" /><span class="tag-pill">${escapeHtml(p.category || 'Guide')}</span><h3><a href="/post/${encodeURIComponent(p.slug)}" style="color:inherit;text-decoration:none">${escapeHtml(p.title)}</a></h3><p class="muted" style="margin:0">${escapeHtml(p.summary || p.metaDescription || '')}</p></div><div class="post-card-meta"><span>${escapeHtml(formatDateSsr(p.publishedAt))}</span><span>${p.readMinutes || 5} min read &rarr;</span></div></article>`).join('');
+      const popHtml = posts.slice(0, 3).map((p, idx) => `<a class="topic-row-btn" href="/post/${encodeURIComponent(p.slug)}" style="text-align:left;align-items:flex-start;gap:8px;text-decoration:none"><span style="font-weight:700;color:var(--accent)">0${idx + 1}</span><span style="flex:1;line-height:1.35">${escapeHtml(p.title)}</span></a>`).join('');
+      const totalLabel = `${posts.length} published ${posts.length === 1 ? 'guide' : 'guides'}`;
       html = html
         .replace('<div id="featured-post"></div>', `<div id="featured-post">${featHtml}</div>`)
-        .replace('<div id="posts-grid" class="posts-grid"></div>', `<div id="posts-grid" class="posts-grid">${gridHtml}</div>`);
+        .replace('<div id="posts-grid" class="posts-grid"></div>', `<div id="posts-grid" class="posts-grid">${gridHtml}</div>`)
+        .replace('<span id="posts-total-label" class="muted" style="font-size:0.82rem"></span>', `<span id="posts-total-label" class="muted" style="font-size:0.82rem">${escapeHtml(totalLabel)}</span>`)
+        .replace('<div id="sidebar-popular" class="topic-list"></div>', `<div id="sidebar-popular" class="topic-list">${popHtml}</div>`);
     }
+    const catBarHtml = ['ALL', ...cats].map((c) => `<button class="cat-pill ${c === 'ALL' ? 'active' : ''}" onclick="setCategory('${escapeHtml(c)}')">${c === 'ALL' ? 'All Guides' : escapeHtml(c)}</button>`).join('');
+    const topicsHtml = cats.map((c) => {
+      const cnt = (posts || []).filter((p) => (p.category || '').toLowerCase() === c.toLowerCase()).length;
+      return `<button class="topic-row-btn" onclick="setCategory('${escapeHtml(c)}')"><span>${escapeHtml(c)}</span><span class="topic-count">${cnt}</span></button>`;
+    }).join('');
+    const footTopicsHtml = [
+      `<button class="foot-link" onclick="setCategory('ALL')">All Guides</button>`,
+      ...cats.map((c) => `<button class="foot-link" onclick="setCategory('${escapeHtml(c)}')">${escapeHtml(c)}</button>`),
+    ].join('');
+    html = html
+      .replace('<div id="category-bar" class="cat-bar"></div>', `<div id="category-bar" class="cat-bar">${catBarHtml}</div>`)
+      .replace('<div id="sidebar-topics" class="topic-list"></div>', `<div id="sidebar-topics" class="topic-list">${topicsHtml}</div>`)
+      .replace('<div id="footer-topics" class="footer-col-links"></div>', `<div id="footer-topics" class="footer-col-links">${footTopicsHtml}</div>`);
+
     jsonLdNodes.push({
       '@context': 'https://schema.org',
       '@type': 'WebSite',
@@ -493,7 +538,21 @@ async function renderSeoHtmlResponse(env, url, routeInfo) {
       description: pageDesc,
       publisher: { '@type': 'Organization', name: siteName, email: siteCfg.contactEmail || 'aliirehman74@gmail.com' },
     });
+  } else {
+    const cats = Array.isArray(siteCfg.categories) && siteCfg.categories.length
+      ? siteCfg.categories
+      : ['AI & Automation', 'Online Business', 'Tech Guides', 'Productivity'];
+    const footTopicsHtml = [
+      `<button class="foot-link" onclick="setCategory('ALL')">All Guides</button>`,
+      ...cats.map((c) => `<button class="foot-link" onclick="setCategory('${escapeHtml(c)}')">${escapeHtml(c)}</button>`),
+    ].join('');
+    html = html.replace('<div id="footer-topics" class="footer-col-links"></div>', `<div id="footer-topics" class="footer-col-links">${footTopicsHtml}</div>`);
   }
+
+  const adsenseId = String(siteCfg.adsensePublisherId || '').trim();
+  const adsenseHead = /^ca-pub-\d+$/i.test(adsenseId)
+    ? `\n  <meta name="google-adsense-account" content="${escapeHtml(adsenseId)}" />\n  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(adsenseId)}" crossorigin="anonymous"></script>`
+    : '';
 
   const ldScripts = jsonLdNodes
     .map((node) => `<script type="application/ld+json">${JSON.stringify(node).replace(/</g, '\\u003c')}</script>`)
@@ -507,7 +566,7 @@ async function renderSeoHtmlResponse(env, url, routeInfo) {
     .replace(/<meta property="og:title" content="[^"]*"\s*\/>/, `<meta property="og:title" content="${escapeHtml(pageTitle)}" />`)
     .replace(/<meta property="og:description" content="[^"]*"\s*\/>/, `<meta property="og:description" content="${escapeHtml(pageDesc)}" />`)
     .replace(/<meta property="og:image" content="[^"]*"\s*\/>/, `<meta property="og:image" content="${escapeHtml(ogImage)}" />`)
-    .replace('<!--SSR_JSON_LD-->', `${ldScripts}\n  <meta property="og:url" content="${escapeHtml(canonicalUrl)}" />`);
+    .replace('<!--SSR_JSON_LD-->', `${ldScripts}\n  <meta property="og:url" content="${escapeHtml(canonicalUrl)}" />${adsenseHead}`);
 
   return new Response(html, {
     status,
@@ -1060,10 +1119,19 @@ export default {
       return jsonRes({ ok: true, country, city, persisted });
     }
 
+    if (url.pathname === '/api/creator/verify' && request.method === 'POST') {
+      const authErr = checkCreatorAuth(request, env);
+      if (authErr) return authErr;
+      return jsonRes({
+        ok: true,
+        hasKv: Boolean(env.SITE_KV),
+        hasAiKey: Boolean((env.GROQ_API_KEY || '').trim() || (env.GEMINI_API_KEY || '').trim()),
+      });
+    }
+
     if (url.pathname === '/api/creator/data' && request.method === 'GET') {
-      if (env.CREATOR_PIN && request.headers.get('X-Creator-Pin') !== env.CREATOR_PIN) {
-        return jsonRes({ error: 'Unauthorized' }, 401);
-      }
+      const authErr = checkCreatorAuth(request, env);
+      if (authErr) return authErr;
       const analytics = await kvGetJson(env, 'analytics', { totalViews: 0, uniqueVisitors: 0, countries: {}, cities: {}, sources: {}, pageViews: {}, recentVisits: [] });
       const inbox = await kvGetJson(env, 'inbox', { comments: [], messages: [], subscribers: [] });
       return jsonRes({
@@ -1075,9 +1143,8 @@ export default {
     }
 
     if (url.pathname === '/api/creator/inbox-update' && request.method === 'POST') {
-      if (env.CREATOR_PIN && request.headers.get('X-Creator-Pin') !== env.CREATOR_PIN) {
-        return jsonRes({ error: 'Unauthorized' }, 401);
-      }
+      const authErr = checkCreatorAuth(request, env);
+      if (authErr) return authErr;
       const body = await request.json().catch(() => ({}));
       const inbox = await kvGetJson(env, 'inbox', { comments: [], messages: [], subscribers: [] });
       if (body.kind === 'comment') {
@@ -1092,6 +1159,8 @@ export default {
     }
 
     if (url.pathname === '/analytics' && request.method === 'GET') {
+      const authErr = checkCreatorAuth(request, env);
+      if (authErr) return authErr;
       const analytics = await kvGetJson(env, 'analytics', { totalViews: 0, uniqueVisitors: 0, countries: {}, cities: {}, sources: {}, pageViews: {}, recentVisits: [] });
       return jsonRes(analytics);
     }
@@ -1109,12 +1178,16 @@ export default {
     }
 
     if (url.pathname === '/api/creator/trends' && request.method === 'GET') {
+      const authErr = checkCreatorAuth(request, env);
+      if (authErr) return authErr;
       const posts = await loadStaticJson(env, url.origin, '/data/posts.json', []);
       const trends = await fetchLiveTrendingTopics(posts);
       return jsonRes({ ok: true, trends });
     }
 
     if (url.pathname === '/api/creator/ping-seo' && request.method === 'POST') {
+      const authErr = checkCreatorAuth(request, env);
+      if (authErr) return authErr;
       const siteCfg = await loadStaticJson(env, url.origin, '/data/site-config.json', {});
       const posts = await loadStaticJson(env, url.origin, '/data/posts.json', []);
       const baseUrl = (siteCfg.domainUrl || url.origin).replace(/\/+$/, '');
@@ -1152,6 +1225,18 @@ export default {
       });
     }
 
+    if (url.pathname === '/ads.txt' && request.method === 'GET') {
+      const siteCfg = await loadStaticJson(env, url.origin, '/data/site-config.json', {});
+      const pubId = String(siteCfg.adsensePublisherId || '').trim();
+      const body = /^ca-pub-\d+$/i.test(pubId)
+        ? `google.com, ${pubId.replace(/^ca-/i, '')}, DIRECT, f08c47fec0942fa0\n`
+        : '# Google AdSense ads.txt\n# Set adsensePublisherId (ca-pub-...) in website/data/site-config.json after approval.\n';
+      return new Response(body, {
+        status: 200,
+        headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' },
+      });
+    }
+
     if (url.pathname === '/sitemap.xml' && request.method === 'GET') {
       const siteCfg = await loadStaticJson(env, url.origin, '/data/site-config.json', {});
       const posts = await loadStaticJson(env, url.origin, '/data/posts.json', []);
@@ -1175,7 +1260,7 @@ export default {
     if (url.pathname === '/robots.txt' && request.method === 'GET') {
       const siteCfg = await loadStaticJson(env, url.origin, '/data/site-config.json', {});
       const baseUrl = (siteCfg.domainUrl || url.origin).replace(/\/+$/, '');
-      return new Response(`User-agent: *\nAllow: /\nSitemap: ${baseUrl}/sitemap.xml\n`, {
+      return new Response(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /analytics\n\nSitemap: ${baseUrl}/sitemap.xml\n`, {
         status: 200,
         headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' },
       });

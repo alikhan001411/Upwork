@@ -148,16 +148,17 @@
         <button class="btn-outline" onclick="navigateTo('home')">&larr; Public Site</button>
       </div>
 
-      <div id="creator-lock-card" class="side-card hidden" style="margin-bottom:16px">
+      <div id="creator-lock-card" class="side-card" style="margin-bottom:16px">
         <h3>Creator Verification</h3>
-        <p class="muted">Enter your Creator PIN (saved in this browser) or your GitHub Token to unlock private traffic stats &amp; mobile publishing.</p>
+        <p class="muted">Protected server-side by <code>CREATOR_PIN</code>. Enter your Creator PIN to unlock private traffic stats, reader inbox &amp; publishing tools.</p>
         <div class="stack-form">
-          <input id="cr-unlock-input" type="password" placeholder="Set or enter Creator PIN..." />
+          <input id="cr-unlock-input" type="password" placeholder="Enter Creator PIN..." autocomplete="current-password" />
           <button id="btn-cr-unlock" type="button" class="btn-accent" style="width:auto;align-self:flex-start">Unlock Creator Console</button>
+          <div id="cr-unlock-status" class="mini-note"></div>
         </div>
       </div>
 
-      <div id="creator-unlocked-area">
+      <div id="creator-unlocked-area" class="hidden">
         <div id="creator-cloud-status" class="side-card" style="margin-bottom:16px"></div>
         <div id="analytics-kpis" class="kpi-grid"></div>
         <div class="analytics-panels">
@@ -393,44 +394,47 @@
     <!-- ABOUT PAGE (AdSense Required) -->
     <section id="view-about" class="page-view legal-page">
       <h1>About <span class="dyn-site-name">KhanScale Pulse</span></h1>
-      <p><strong><span class="dyn-site-name">KhanScale Pulse</span></strong> publishes practical, research-backed guides on artificial intelligence workflows, online business systems, productivity, and modern digital tools.</p>
-      <p>Every guide is built around real search questions, clear step-by-step explanations, and original examples—without fluff or copied material.</p>
+      <p><strong><span class="dyn-site-name">KhanScale Pulse</span></strong> is an independent digital publication offering practical, step-by-step guides on artificial intelligence workflows, freelancing systems, online business growth, and free web tools.</p>
+      <p>Our goal is to help solo freelancers, students, creators, and small business owners save hours each week using realistic, free-first tools—with clear trade-offs, zero fluff, and honest limitations.</p>
       <div class="author-eeat-box" style="margin:18px 0">
-        <div class="author-avatar">KP</div>
+        <div class="author-avatar">AK</div>
         <div>
-          <strong>Editorial Desk &amp; Workflow Review Team</strong>
-          <span class="muted" style="font-size:0.8rem;margin-left:6px">&bull; Hands-On Verified Guides</span>
-          <p class="muted" style="margin:4px 0 0;font-size:0.88rem">Managed by <strong>Ali Khan</strong> &amp; the KhanScale Pulse editorial desk. We test free tiers, document exact workflows, and respond directly to reader questions in article discussions.</p>
+          <strong>Ali Khan &amp; Editorial Review Desk</strong>
+          <span class="muted" style="font-size:0.8rem;margin-left:6px">&bull; Founder &amp; Lead Reviewer</span>
+          <p class="muted" style="margin:4px 0 0;font-size:0.88rem">Every published guide is reviewed for originality, practical accuracy, and verified free-tier limits before going live. Have a correction or update to suggest? Reach us anytime at <a href="mailto:aliirehman74@gmail.com" style="color:var(--accent);font-weight:600">aliirehman74@gmail.com</a>.</p>
         </div>
       </div>
-      <h3>Editorial Standards</h3>
+      <h3>Editorial &amp; Review Standards</h3>
       <ul>
-        <li>100% original articles structured for clarity and real-world use.</li>
-        <li>Transparent tools, pricing realities, and beginner-friendly instructions.</li>
-        <li>Direct reader feedback via threaded comments and our contact desk.</li>
+        <li><strong>Originality first:</strong> We focus on one clear, non-overlapping guide per topic instead of publishing repetitive summaries.</li>
+        <li><strong>AI-assisted research, human review:</strong> We may use AI tools to organize outlines or check readability, while every article is reviewed for real-world usefulness, verified tool links, and honest limitations.</li>
+        <li><strong>Corrections &amp; updates:</strong> Free-tier limits and software features change quickly; reader feedback in comments or via email triggers timely updates.</li>
+        <li><strong>Independent recommendations:</strong> Tool picks prioritize genuinely usable free tiers and transparent drawbacks.</li>
       </ul>
     </section>
 
     <!-- CONTACT PAGE (AdSense Required + AI Auto-Reply) -->
     <section id="view-contact" class="page-view legal-page">
       <h1>Contact &amp; Reader Support</h1>
-      <p class="muted">Have a question, topic request, or business inquiry? Send us a message below and get a prompt reply.</p>
+      <p class="muted">Have a question about a guide, a correction request, a privacy inquiry, or a topic suggestion? Send us a message below or email the editorial desk directly.</p>
       <div class="contact-grid">
         <form id="contact-form" class="side-card stack-form">
-          <label>Your Name</label>
-          <input id="ct-name" type="text" required placeholder="Alex Morgan" />
-          <label>Email Address</label>
-          <input id="ct-email" type="email" required placeholder="alex@example.com" />
-          <label>Message / Question</label>
-          <textarea id="ct-message" rows="4" required placeholder="Ask us anything or suggest a guide topic..."></textarea>
+          <label for="ct-name">Your Name</label>
+          <input id="ct-name" type="text" required placeholder="Enter your full name" />
+          <label for="ct-email">Email Address</label>
+          <input id="ct-email" type="email" required placeholder="Enter your email address" />
+          <label for="ct-message">Message / Question</label>
+          <textarea id="ct-message" rows="4" required placeholder="Write your question, correction, or guide request..."></textarea>
           <button type="submit" id="btn-ct-submit" class="btn-accent">Send Message</button>
           <div id="ct-reply-box" class="ai-reply-box hidden"></div>
           <div id="ct-thread-wrap" class="contact-thread hidden"></div>
         </form>
         <div class="side-card">
-          <h3>Direct Info</h3>
-          <p><strong>Editorial Email:</strong> <span id="dyn-contact-email">aliirehman74@gmail.com</span></p>
-          <p class="muted">Average automated acknowledgment: instant. Editorial follow-up: within 24 hours.</p>
+          <h3>Direct Editorial Desk</h3>
+          <p><strong>Publisher / Editor:</strong> Ali Khan</p>
+          <p><strong>Editorial Email:</strong> <a id="dyn-contact-email" href="mailto:aliirehman74@gmail.com" style="color:var(--accent);font-weight:600">aliirehman74@gmail.com</a></p>
+          <p><strong>Inquiries Covered:</strong> Article corrections, tool updates, topic requests, advertising, and privacy/data deletion requests.</p>
+          <p class="muted">Automated acknowledgment is instant. Personal editorial replies are typically sent within 24–48 business hours.</p>
         </div>
       </div>
     </section>
@@ -438,23 +442,51 @@
     <!-- PRIVACY, TERMS & DISCLAIMER (AdSense Mandatory Pages) -->
     <section id="view-privacy" class="page-view legal-page">
       <h1>Privacy Policy</h1>
-      <p>At <span class="dyn-site-name">KhanScale Pulse</span>, accessible from our website, visitor privacy is a priority. This Privacy Policy outlines the types of information collected and how we use it.</p>
-      <h3>Log Files &amp; Analytics</h3>
-      <p>We record standard non-personally-identifying visit metrics such as page views, approximate country/city region, browser type, and referral source to improve content quality.</p>
-      <h3>Google AdSense &amp; Advertising Cookies</h3>
-      <p>Third-party vendors, including Google, may use cookies (such as the DoubleClick DART cookie) to serve ads based on a user's prior visits to this website or other websites. Users may opt out of personalized advertising by visiting Google Ads Settings.</p>
-      <h3>Consent</h3>
-      <p>By using our website, you hereby consent to our Privacy Policy and agree to its terms.</p>
+      <p class="muted" style="margin-top:-6px">Last updated: December 19, 2026</p>
+      <p>At <span class="dyn-site-name">KhanScale Pulse</span>, accessible from our website, protecting visitor privacy is important to us. This Privacy Policy explains what information we collect, how it is used, and the choices you have.</p>
+      <h3>1. Log Files &amp; Basic Site Analytics</h3>
+      <p>Like most websites, we use standard aggregated visit metrics (page URL viewed, approximate country/city derived at the network edge, browser referrer source, and timestamp) strictly to understand which guides help readers most. We do not sell personal visitor data.</p>
+      <h3>2. Cookies &amp; Local Browser Storage</h3>
+      <p>We use local browser storage solely for reader preferences such as Light/Dark theme, reading font size, bookmarked guides, and interactive step-checklist progress. You can clear or disable cookies and site storage anytime through your browser settings.</p>
+      <h3>3. Google AdSense &amp; Third-Party Advertising Cookies</h3>
+      <p>Third-party vendors, including <strong>Google</strong>, use cookies (including the DoubleClick advertising cookie) to serve ads based on a user's prior visits to this website or other websites on the internet. Google's use of advertising cookies enables it and its partners to serve ads to users based on their visit to this site and/or other sites.</p>
+      <ul>
+        <li>You may opt out of personalized advertising by visiting <a href="https://adssettings.google.com" target="_blank" rel="noopener" style="color:var(--accent)">Google Ads Settings</a>.</li>
+        <li>You may also opt out of third-party vendors' use of cookies for personalized advertising by visiting <a href="https://www.aboutads.info/choices/" target="_blank" rel="noopener" style="color:var(--accent)">aboutads.info</a>.</li>
+        <li>Learn how Google handles data on partner sites at <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener" style="color:var(--accent)">Google Partner Sites Policy</a>.</li>
+      </ul>
+      <h3>4. Comments, Contact Form &amp; Newsletter</h3>
+      <p>If you submit a comment, contact message, or newsletter email, we store only the information you voluntarily provide (name, email if submitted, and message text) to respond to your inquiry, display reader discussions, or send requested weekly digests. Automated instant replies may be generated to answer questions promptly.</p>
+      <h3>5. Your Privacy Rights (GDPR / CCPA)</h3>
+      <p>Depending on your region (including the EEA, UK, and California), you have the right to request access to, correction of, or deletion of personal data you have submitted through our forms or newsletter. To make a request, email <a href="mailto:aliirehman74@gmail.com" style="color:var(--accent);font-weight:600">aliirehman74@gmail.com</a>.</p>
+      <h3>6. Children's Information</h3>
+      <p><span class="dyn-site-name">KhanScale Pulse</span> does not knowingly collect any personally identifiable information from children under the age of 13. If you believe a child has submitted personal data, contact us immediately and we will remove it promptly.</p>
+      <h3>7. Third-Party Links &amp; Consent</h3>
+      <p>Our guides link to external tools and documentation whose privacy practices are governed by their own policies. By using our website, you consent to this Privacy Policy and agree to its terms.</p>
     </section>
 
     <section id="view-terms" class="page-view legal-page">
       <h1>Terms &amp; Conditions</h1>
-      <p>By accessing <span class="dyn-site-name">KhanScale Pulse</span>, you agree to use published guides for lawful personal or commercial learning. Redistribution or bulk scraping of full articles without permission is prohibited.</p>
+      <p class="muted" style="margin-top:-6px">Last updated: December 19, 2026</p>
+      <p>By accessing <span class="dyn-site-name">KhanScale Pulse</span>, you agree to these Terms &amp; Conditions and all applicable laws.</p>
+      <h3>Use of Content</h3>
+      <p>All articles, diagrams, calculators, and checklists are provided for personal and educational learning. Short quotes with clear attribution and a link back to the original page are welcome; reproducing, scraping, or republishing full articles without written permission is prohibited.</p>
+      <h3>Reader Comments &amp; Acceptable Use</h3>
+      <p>Comments and contact submissions must remain respectful, lawful, and free of spam, malware links, or abusive content. We reserve the right to moderate or remove submissions that violate these rules.</p>
+      <h3>External Tools &amp; Accuracy</h3>
+      <p>Software pricing, free-tier quotas, and features change frequently. While we strive to keep guides accurate and up to date, always verify current limits directly on each official vendor's website before making decisions.</p>
+      <h3>Updates</h3>
+      <p>We may update these terms occasionally to reflect site changes or legal requirements. Continued use of the website indicates acceptance of the revised terms.</p>
     </section>
 
     <section id="view-disclaimer" class="page-view legal-page">
       <h1>Disclaimer</h1>
-      <p>All articles on <span class="dyn-site-name">KhanScale Pulse</span> are provided for educational and informational purposes only and do not constitute financial or legal advice.</p>
+      <p class="muted" style="margin-top:-6px">Last updated: December 19, 2026</p>
+      <p>All articles, calculators, and resources on <span class="dyn-site-name">KhanScale Pulse</span> are published in good faith for educational and informational purposes only. Nothing on this site constitutes financial, legal, tax, or professional business advice.</p>
+      <h3>Tool Results &amp; Estimates</h3>
+      <p>Calculations shown in our Free Tools Suite (such as hourly rates or estimated hours saved) are planning estimates based on the inputs you enter and do not guarantee specific earnings or outcomes.</p>
+      <h3>Advertising &amp; External Links</h3>
+      <p>This website may display third-party advertisements (such as Google AdSense) to support free access to our content. We do not endorse or take responsibility for the accuracy, privacy policies, or availability of third-party websites linked from our articles.</p>
     </section>
   </main>
 

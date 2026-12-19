@@ -829,10 +829,10 @@ function renderSidebarStats() {
       })
       .slice(0, 3);
     popEl.innerHTML = ranked.map((p, idx) => `
-      <button class="topic-row-btn" onclick="openPost('${escapeHtml(p.slug)}')" style="text-align:left;align-items:flex-start;gap:8px">
+      <a class="topic-row-btn" href="${escapeHtml(postHref(p.slug))}" onclick="event.preventDefault();openPost('${escapeHtml(p.slug)}')" style="text-align:left;align-items:flex-start;gap:8px;text-decoration:none">
         <span style="font-weight:700;color:var(--accent)">0${idx + 1}</span>
         <span style="flex:1;line-height:1.35">${escapeHtml(p.title)}</span>
-      </button>
+      </a>
     `).join('');
   }
   const topicsEl = document.getElementById('sidebar-topics');
@@ -2034,24 +2034,65 @@ async function pushGithubFileDirect(ownerRepo, token, path, textContent, msg) {
   }
 }
 
-document.getElementById('btn-cr-unlock')?.addEventListener('click', () => {
-  const pinInput = document.getElementById('cr-unlock-input').value.trim();
-  if (!pinInput || pinInput.length < 4) return alert('Enter at least a 4-character Creator PIN.');
-  const savedPin = localStorage.getItem('ks_creator_pin_v1');
-  if (!savedPin) {
-    localStorage.setItem('ks_creator_pin_v1', pinInput);
-    sessionStorage.setItem('ks_creator_unlocked', '1');
-  } else if (savedPin === pinInput) {
-    sessionStorage.setItem('ks_creator_unlocked', '1');
-  } else {
-    return alert('Incorrect Creator PIN.');
+function getCreatorAuthHeaders(extra = {}) {
+  const pin = sessionStorage.getItem('ks_creator_pin_session') || '';
+  return { ...extra, ...(pin ? { 'X-Creator-Pin': pin } : {}) };
+}
+
+document.getElementById('btn-cr-unlock')?.addEventListener('click', async () => {
+  const inputEl = document.getElementById('cr-unlock-input');
+  const statusEl = document.getElementById('cr-unlock-status');
+  const btn = document.getElementById('btn-cr-unlock');
+  const pinInput = inputEl.value.trim();
+  if (!pinInput || pinInput.length < 4) {
+    if (statusEl) statusEl.textContent = 'Enter at least a 4-character Creator PIN.';
+    return;
   }
-  document.getElementById('cr-unlock-input').value = '';
-  updateCreatorLockUi();
+
+  if (isLocalServer) {
+    const savedPin = localStorage.getItem('ks_creator_pin_v1');
+    if (!savedPin) localStorage.setItem('ks_creator_pin_v1', pinInput);
+    else if (savedPin !== pinInput) {
+      if (statusEl) statusEl.textContent = 'Incorrect local Creator PIN.';
+      return;
+    }
+    sessionStorage.setItem('ks_creator_pin_session', pinInput);
+    sessionStorage.setItem('ks_creator_unlocked', '1');
+    inputEl.value = '';
+    if (statusEl) statusEl.textContent = '';
+    updateCreatorLockUi();
+    return;
+  }
+
+  if (btn) btn.disabled = true;
+  if (statusEl) statusEl.textContent = 'Verifying Creator PIN with server...';
+  try {
+    const r = await fetch('/api/creator/verify', {
+      method: 'POST',
+      headers: { 'X-Creator-Pin': pinInput },
+    });
+    if (r.ok) {
+      sessionStorage.setItem('ks_creator_pin_session', pinInput);
+      sessionStorage.setItem('ks_creator_unlocked', '1');
+      inputEl.value = '';
+      if (statusEl) statusEl.textContent = '';
+      updateCreatorLockUi();
+    } else {
+      const j = await r.json().catch(() => ({}));
+      if (statusEl) statusEl.textContent = j.error || (r.status === 503
+        ? 'Add a CREATOR_PIN secret in Cloudflare Worker -> Settings -> Variables & Secrets to unlock private data.'
+        : 'Incorrect Creator PIN (must match CREATOR_PIN in Cloudflare).');
+    }
+  } catch {
+    if (statusEl) statusEl.textContent = 'Could not reach server verification. Check connection and try again.';
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 });
 
 document.getElementById('btn-cr-lock')?.addEventListener('click', () => {
   sessionStorage.removeItem('ks_creator_unlocked');
+  sessionStorage.removeItem('ks_creator_pin_session');
   updateCreatorLockUi();
 });
 
@@ -2059,7 +2100,7 @@ async function fetchLiveTrendsForCreator() {
   let rawList = [];
   if (!isLocalServer) {
     try {
-      const r = await fetch('/api/creator/trends?t=' + Date.now());
+      const r = await fetch('/api/creator/trends?t=' + Date.now(), { headers: getCreatorAuthHeaders() });
       if (r.ok) {
         const j = await r.json();
         if (Array.isArray(j.trends) && j.trends.length) rawList = j.trends;
@@ -2106,7 +2147,7 @@ async function pingSearchEnginesNow(newPostSlug = '') {
       : [];
     const r = await fetch('/api/creator/ping-seo', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getCreatorAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ urls }),
     });
     if (r.ok) return await r.json();
@@ -2423,7 +2464,7 @@ function renderCreatorInbox(cloudStatus = null) {
         localStorage.setItem('ks_site_inbox_local', JSON.stringify(inbox));
         await fetch('/api/creator/inbox-update', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getCreatorAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ kind, id, aiReply: text }),
         }).catch(() => {});
       }
@@ -2436,7 +2477,13 @@ async function loadCreatorDataAndRender() {
   let cloudStatus = null;
   if (!isLocalServer) {
     try {
-      const r = await fetch('/api/creator/data');
+      const r = await fetch('/api/creator/data', { headers: getCreatorAuthHeaders() });
+      if (r.status === 401 || r.status === 503) {
+        sessionStorage.removeItem('ks_creator_unlocked');
+        sessionStorage.removeItem('ks_creator_pin_session');
+        updateCreatorLockUi();
+        return;
+      }
       if (r.ok) {
         const j = await r.json();
         cloudStatus = { hasKv: j.hasKv, hasAiKey: j.hasAiKey };
@@ -2484,7 +2531,7 @@ document.getElementById('btn-cr-autoreply-all')?.addEventListener('click', async
         if (!isLocalServer) {
           await fetch('/api/creator/inbox-update', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: getCreatorAuthHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({ kind: 'comment', id: c.id, aiReply: reply }),
           }).catch(() => {});
         }
@@ -2499,7 +2546,7 @@ document.getElementById('btn-cr-autoreply-all')?.addEventListener('click', async
         if (!isLocalServer) {
           await fetch('/api/creator/inbox-update', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: getCreatorAuthHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({ kind: 'message', id: m.id, aiReply: reply }),
           }).catch(() => {});
         }

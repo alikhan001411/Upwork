@@ -1,3 +1,6 @@
 User-agent: *
 Allow: /
+Disallow: /api/
+Disallow: /analytics
+
 Sitemap: https://khanscale-pulse.khanscale-puls.workers.dev/sitemap.xml
