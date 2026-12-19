@@ -1,5 +1,45 @@
 [
   {
+    "id": "post_mxummrhv",
+    "slug": "weekly-planning-google-calendar-deep-focus-mrht",
+    "title": "A 30‑Minute Weekly Planning Routine in Google Calendar That Keeps Deep Work on Track",
+    "category": "Productivity",
+    "metaDescription": "Learn a proven 30‑minute weekly planning routine in Google Calendar that locks in deep‑focus blocks, aligns priorities, and cuts scheduling friction.",
+    "keywords": [
+      "weekly planning routine Google Calendar",
+      "deep focus scheduling with Google Calendar",
+      "how to block deep work in Google Calendar",
+      "free tools for weekly planning",
+      "Google Calendar workflow for freelancers"
+    ],
+    "author": "KhanScale Pulse Editorial",
+    "publishedAt": "2026-12-19T16:24:04.581Z",
+    "readMinutes": 5,
+    "coverColor": "#0F766E",
+    "coverImage": "/assets/cover-calendar-focus.jpg",
+    "coverTheme": "calendar-focus",
+    "summary": "This guide walks you through a 30‑minute weekly planning routine that uses Google Calendar’s built‑in tools to lock deep‑focus sessions, align tasks, and reduce decision fatigue. It includes step‑by‑step instructions, real‑world examples, and tool integrations that keep the system free and scalable.",
+    "bodyMarkdown": "## The Scheduling Bottleneck\nPeople often spend hours every week juggling meetings, emails, and task lists. The result is a calendar full of short, reactive slots that leave little room for uninterrupted work. When deep focus is missing, progress stalls and burnout rises.\n\nA simple weekly planning routine in Google Calendar can reverse that trend. By dedicating just 30 minutes each week to lock in the blocks that matter most, you create a predictable rhythm that protects your most valuable time.\n\n## Why Google Calendar Is the Right Tool\nGoogle Calendar is free, ubiquitous, and integrates with the rest of the Google ecosystem. It offers:\n- Built‑in recurrence and buffer settings\n- Color coding and event descriptions\n- Seamless mobile and desktop sync\n- The ability to create multiple calendars within a single account\n\nThese features allow you to build a focused schedule without extra software, keeping the workflow lean and low‑friction.\n\n## Step‑by‑Step Weekly Planning Routine\nFollow these seven steps every Sunday evening (or any day that works for you). The total time commitment is 30 minutes.\n\n### 1. Create a Dedicated Planning Calendar\n1. Open Google Calendar.\n2. Click the + next to “Other calendars” and choose “Create new calendar.”\n3. Name it “Weekly Planning” and set a distinct color.\n4. Turn on the calendar’s visibility for all devices.\n\nThis calendar isolates planning from regular meetings, making the view cleaner.\n\n### 2. Define Your Priority Themes\nList the three core areas you need to advance each week (e.g., Client Deliverables, Skill Development, Admin). Write them in the calendar description so you can reference them later.\n\n### 3. Allocate Deep‑Focus Blocks\nFor each theme, block a 90‑minute session. Use the “All day” toggle to create a full‑day block and then split it with the “Add a time zone” feature. Example:\n- 09:00‑10:30 – Client Deliverables\n- 11:00‑12:30 – Skill Development\n- 14:00‑15:30 – Admin\n\nThese blocks should be recurring every week.\n\n### 4. Add Buffer Time\nBetween blocks, insert 15‑minute buffers. Buffer time absorbs overruns and gives you a mental reset.\n\n### 5. Use Color Coding and Descriptions\nAssign a unique color to each theme. In the event description, jot a brief goal statement: “Finish the first draft of the client proposal.”\n\n### 6. Sync Tasks from Google Tasks or Notion\nIf you use Google Tasks, link each block to a corresponding task list. For Notion users, paste the page link in the description.\n\n### 7. Review and Adjust\nAt the end of the week, review what worked and what didn’t. Adjust the next week’s blocks accordingly.\n\n[workflow: Review -> Plan -> Block -> Reflect]\n\n## Illustrative Scenario\nMeet Alex, a freelance designer who struggled to finish projects on time. He spent an average of 4 hours each week on email, 3 hours on meetings, and only 1 hour on creative work.\n\nBy applying the routine:\n- Alex scheduled 4 deep‑focus blocks (6 hours total) each week.\n- He reduced email time by 30 minutes per day (2 hours per week) using a dedicated inbox filter.\n- The routine freed up 5 hours of creative time monthly.\n\nThe numbers add up: 6 hours of deep work + 2 hours saved = 8 hours dedicated to core tasks, a 40% increase in productive time.\n\n## Tool Showcase\n[tool: Google Calendar | Free Tier (no cost) | Central scheduling hub | https://calendar.google.com]\n[tool: Notion | Free Tier (5 GB) | Task database and notes | https://notion.so]\n\n## Comparison Table\n| Tool | Feature | Free Tier Limit | Notes |\n|------|---------|-----------------|-------|\n| Google Calendar | Recurring events & buffer | Unlimited events | Syncs across devices |\n| Notion | Unlimited pages, 5 GB storage | 5 GB | Ideal for task lists |\n| Zapier | Automate email to task | 100 tasks/month | Requires setup |\n\n## Real Limitations & Who Should Skip This\n**Pros**\n- Keeps deep work protected.\n- Uses free tools; no extra cost.\n- Simple 30‑minute weekly commitment.\n\n**Cons**\n- Requires discipline to stick to the plan.\n- Not ideal for people who need daily shifting of priorities.\n- Free tier of Notion caps at 5 GB; large media attachments may exceed this.\n\n**Edge Cases**\n- If you work in a highly dynamic environment (e.g., emergency response), a rigid schedule may feel restrictive.\n- Teams with many stakeholders may need a more elaborate shared calendar system.\n\nIf your workflow demands constant real‑time adjustments or you rely heavily on large media files, this routine may need tweaking or a different tool.\n\n## Keep Your Inbox Clean\nA cluttered inbox can derail even the best calendar plan. For a quick setup, see [Master Inbox Zero in Gmail with Free Labels & Filters: A Step‑by‑Step 30‑Minute Setup](/post/master-inbox-zero-gmail-free-labels-filters-1mt9).\n\n## Final Thoughts\nA 30‑minute weekly planning routine in Google Calendar is a low‑effort, high‑impact strategy that protects your most valuable time. By following the steps above, you lock in deep focus, reduce decision fatigue, and create a predictable rhythm that scales from solo work to small teams.\n\nFor more details on how to streamline your weekly workflow, consult the official Google support guide on calendar features: [Google Support](https://support.google.com/calendar/answer/37161?hl=en).",
+    "faqs": [
+      {
+        "q": "Do I need a paid Google Workspace account to use this routine?",
+        "a": "No. The routine works on a free Gmail account because all features used—Calendars, color coding, and event descriptions—are available in the free tier. If you need additional storage for attachments, consider a Google One plan, but it’s not required for the planning process."
+      },
+      {
+        "q": "Can I use this routine if I already have a busy daily schedule?",
+        "a": "Yes. The routine is designed to fit into a 30‑minute block each week. It doesn’t replace daily task lists; it simply locks in the high‑value deep‑focus slots that fit around your existing commitments."
+      },
+      {
+        "q": "Will this routine work for teams or only individuals?",
+        "a": "It scales to teams by duplicating the shared calendar and using color‑coded blocks per member. Each person follows the same 30‑minute weekly cadence, making alignment easier across the group."
+      },
+      {
+        "q": "What if I’m on a mobile device most of the time?",
+        "a": "Google Calendar’s mobile app syncs instantly. The routine’s steps—creating a new calendar, setting recurring blocks, and adding notes—are all mobile‑friendly. Just use the app’s quick‑add feature to keep the cadence."
+      }
+    ]
+  },
+  {
     "id": "post_mxu91mt9",
     "slug": "master-inbox-zero-gmail-free-labels-filters-1mt9",
     "title": "Master Inbox Zero in Gmail with Free Labels & Filters: A Step‑by‑Step 30‑Minute Setup",
