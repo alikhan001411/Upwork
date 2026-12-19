@@ -330,10 +330,11 @@ function buildDynamicSitemapXml(posts, baseUrl) {
     { loc: `${baseUrl}/about`, priority: '0.5' },
     { loc: `${baseUrl}/contact`, priority: '0.5' },
   ];
+  const validPosts = (posts || []).filter((p) => p && String(p.slug || '').trim());
   const entries = [
     ...staticUrls.map((u) => `  <url>\n    <loc>${escapeHtml(u.loc)}</loc>\n    <priority>${u.priority}</priority>\n  </url>`),
-    ...(posts || []).map((p) => {
-      const lastmod = String(p.publishedAt || new Date().toISOString()).slice(0, 10);
+    ...validPosts.map((p) => {
+      const lastmod = String(p.updatedAt || p.publishedAt || new Date().toISOString()).slice(0, 10);
       return `  <url>\n    <loc>${escapeHtml(`${baseUrl}/post/${encodeURIComponent(p.slug)}`)}</loc>\n    <lastmod>${escapeHtml(lastmod)}</lastmod>\n    <priority>0.8</priority>\n  </url>`;
     }),
   ];
@@ -521,14 +522,18 @@ async function renderSeoHtmlResponse(env, url, routeInfo) {
         .replace('<span id="posts-total-label" class="muted" style="font-size:0.82rem"></span>', `<span id="posts-total-label" class="muted" style="font-size:0.82rem">${escapeHtml(totalLabel)}</span>`)
         .replace('<div id="sidebar-popular" class="topic-list"></div>', `<div id="sidebar-popular" class="topic-list">${popHtml}</div>`);
     }
-    const catBarHtml = ['ALL', ...cats].map((c) => `<button class="cat-pill ${c === 'ALL' ? 'active' : ''}" onclick="setCategory('${escapeHtml(c)}')">${c === 'ALL' ? 'All Guides' : escapeHtml(c)}</button>`).join('');
+    const catBarHtml = ['ALL', ...cats].map((c) => {
+      const href = c === 'ALL' ? '/' : `/?category=${encodeURIComponent(c)}`;
+      return `<a class="cat-pill ${c === 'ALL' ? 'active' : ''}" href="${escapeHtml(href)}" onclick="event.preventDefault();setCategory('${escapeHtml(c)}')" style="text-decoration:none">${c === 'ALL' ? 'All Guides' : escapeHtml(c)}</a>`;
+    }).join('');
     const topicsHtml = cats.map((c) => {
       const cnt = (posts || []).filter((p) => (p.category || '').toLowerCase() === c.toLowerCase()).length;
-      return `<button class="topic-row-btn" onclick="setCategory('${escapeHtml(c)}')"><span>${escapeHtml(c)}</span><span class="topic-count">${cnt}</span></button>`;
+      const href = `/?category=${encodeURIComponent(c)}`;
+      return `<a class="topic-row-btn" href="${escapeHtml(href)}" onclick="event.preventDefault();setCategory('${escapeHtml(c)}')" style="text-decoration:none"><span>${escapeHtml(c)}</span><span class="topic-count">${cnt}</span></a>`;
     }).join('');
     const footTopicsHtml = [
-      `<button class="foot-link" onclick="setCategory('ALL')">All Guides</button>`,
-      ...cats.map((c) => `<button class="foot-link" onclick="setCategory('${escapeHtml(c)}')">${escapeHtml(c)}</button>`),
+      `<a class="foot-link" href="/" onclick="event.preventDefault();setCategory('ALL')" style="text-decoration:none">All Guides</a>`,
+      ...cats.map((c) => `<a class="foot-link" href="/?category=${encodeURIComponent(c)}" onclick="event.preventDefault();setCategory('${escapeHtml(c)}')" style="text-decoration:none">${escapeHtml(c)}</a>`),
     ].join('');
     html = html
       .replace('<div id="category-bar" class="cat-bar"></div>', `<div id="category-bar" class="cat-bar">${catBarHtml}</div>`)
@@ -1171,6 +1176,8 @@ export default {
     }
 
     if (url.pathname === '/reply' && request.method === 'POST') {
+      const authErr = checkCreatorAuth(request, env);
+      if (authErr) return authErr;
       const body = await request.json().catch(() => ({}));
       const reply = await generateStrictHumanReply(env, url.origin, {
         kind: body.kind || 'comment',

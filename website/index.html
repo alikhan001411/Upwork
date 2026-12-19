@@ -274,11 +274,18 @@
             <div class="draft-review-header">
               <div>
                 <h4 style="margin:0">Review &amp; Edit Draft Before Publishing</h4>
-                <p class="muted" style="margin:2px 0 0;font-size:0.82rem">Verify numbers, tool steps, and dates below. Aim for <strong>80+</strong> before tapping Approve &amp; Publish Live.</p>
+                <p class="muted" style="margin:2px 0 0;font-size:0.82rem">Automated checks cover up to <strong>85 pts</strong> (structure, math, dates, duplicates, sources). Human fact-check covers the final <strong>15 pts</strong> — formatting alone never scores 100/100.</p>
               </div>
-              <span id="qc-score-badge" class="qc-score-badge warn">Score: -- / 100</span>
+              <span id="qc-score-badge" class="qc-score-badge warn">Auto: -- / 85 · Human: 0 / 15</span>
             </div>
             <ul id="qc-checks-list" class="qc-checks-list"></ul>
+            <div class="human-verify-box">
+              <strong>Requires Human Fact-Check (+15 pts total)</strong>
+              <label class="hv-check"><input type="checkbox" id="hv-tools" /> <span>I verified tool free-tier limits, pricing, dates, and UI steps against official sites.</span></label>
+              <label class="hv-check"><input type="checkbox" id="hv-claims" /> <span>I verified statistics/claims (no invented numbers, guaranteed rankings, or AdSense guarantees).</span></label>
+              <label class="hv-check"><input type="checkbox" id="hv-image" /> <span>I read the full draft for clarity and confirmed the cover image fits this topic.</span></label>
+            </div>
+            <div id="qc-links-status" class="mini-note" style="margin-bottom:10px"></div>
             <div class="stack-form">
               <label for="cr-rev-title">Article Title</label>
               <input id="cr-rev-title" type="text" />
@@ -291,6 +298,7 @@
               <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:4px">
                 <button type="button" class="btn-accent" id="btn-cr-approve-publish">Approve &amp; Publish Live</button>
                 <button type="button" class="btn-outline" id="btn-cr-recheck">Re-Check Quality Score</button>
+                <button type="button" class="btn-outline" id="btn-cr-check-links">Check External Links</button>
                 <button type="button" class="btn-outline" id="btn-cr-discard-draft">Discard Draft</button>
               </div>
             </div>

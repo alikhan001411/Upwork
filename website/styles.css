@@ -1219,4 +1219,33 @@ input:focus, textarea:focus, select:focus {
 .qc-checks-list li.fail { border-left-color: #dc2626; }
 .qc-checks-list li strong { display: block; color: var(--text); }
 .qc-checks-list li span { color: var(--muted); }
+.human-verify-box {
+  margin: 0 0 12px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px dashed var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.human-verify-box strong {
+  font-size: 0.85rem;
+  color: var(--text);
+}
+.hv-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: var(--muted);
+  cursor: pointer;
+  line-height: 1.35;
+}
+.hv-check input {
+  width: auto !important;
+  margin-top: 2px;
+  accent-color: var(--accent);
+}
+
 

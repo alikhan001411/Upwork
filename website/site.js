@@ -2165,55 +2165,90 @@ async function pingSearchEnginesNow(newPostSlug = '') {
 
 let pendingDraft = null;
 
+function computeHumanVerifyScore() {
+  const ids = ['hv-tools', 'hv-claims', 'hv-image'];
+  return ids.reduce((acc, id) => acc + (document.getElementById(id)?.checked ? 5 : 0), 0);
+}
+
+function resetHumanVerifyBoxes() {
+  ['hv-tools', 'hv-claims', 'hv-image'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.checked = false;
+  });
+  const linkStatus = document.getElementById('qc-links-status');
+  if (linkStatus) linkStatus.textContent = '';
+}
+
 function runArticleQualityCheck(draft, existingPosts = []) {
   const title = String(draft?.title || '').trim();
   const meta = String(draft?.metaDescription || '').trim();
   const body = String(draft?.bodyMarkdown || '').trim();
+  const coverImage = String(draft?.coverImage || '').trim();
   const keywordsStr = Array.isArray(draft?.keywords) ? draft.keywords.join(' ') : '';
   const faqs = Array.isArray(draft?.faqs) ? draft.faqs : [];
   const combinedText = `${title}\n${meta}\n${keywordsStr}\n${body}`;
   const words = body.split(/\s+/).filter(Boolean).length;
   const checks = [];
-  let score = 0;
+  let autoScore = 0;
+  let blocked = false;
+  const blockReasons = [];
 
-  // 1. Word count (14 pts)
-  if (words >= 850) {
-    score += 14;
-    checks.push({ label: 'Article Depth', status: 'pass', detail: `${words} words (strong AdSense depth).` });
-  } else if (words >= 550) {
-    score += 8;
-    checks.push({ label: 'Article Depth', status: 'warn', detail: `${words} words (aim for 850+ words for best depth).` });
+  // 1. Article depth & empty/thin hard block (10 pts)
+  if (!title || words < 450) {
+    blocked = true;
+    blockReasons.push(words < 450 ? `Thin/empty draft (${words} words; min 450 to publish)` : 'Title is blank');
+    checks.push({ label: 'Empty/Thin Block', status: 'fail', detail: `Blocked: ${words} words. Expand to 450+ genuinely helpful words.` });
+  } else if (words >= 800) {
+    autoScore += 10;
+    checks.push({ label: 'Article Depth', status: 'pass', detail: `${words} words (note: Google has no fixed word-count target; prioritize depth over length).` });
   } else {
-    checks.push({ label: 'Article Depth', status: 'fail', detail: `Only ${words} words — too thin for AdSense.` });
+    autoScore += 6;
+    checks.push({ label: 'Article Depth', status: 'warn', detail: `${words} words — check that every reader question is answered completely.` });
   }
 
-  // 2. Duplicate / topic overlap (12 pts)
-  const overlap = hasTopicOverlap(title, existingPosts);
-  if (!overlap && title.length > 0) {
-    score += 12;
-    checks.push({ label: 'Topic Uniqueness', status: 'pass', detail: 'No duplicate overlap with existing guides.' });
-  } else {
-    checks.push({ label: 'Topic Uniqueness', status: 'fail', detail: 'Title overlaps an existing article on your site.' });
+  // 2. Semantic duplicate & topic overlap check (10 pts)
+  const titleOverlap = hasTopicOverlap(title, existingPosts);
+  const introTokens = new Set(topicTokens(body.slice(0, 500)));
+  let introOverlapPost = null;
+  if (introTokens.size >= 8) {
+    for (const ep of existingPosts || []) {
+      const epTokens = new Set(topicTokens(String(ep.bodyMarkdown || '').slice(0, 500)));
+      if (epTokens.size < 8) continue;
+      let shared = 0;
+      for (const t of introTokens) if (epTokens.has(t)) shared++;
+      const union = new Set([...introTokens, ...epTokens]).size;
+      if (union > 0 && shared / union >= 0.45) {
+        introOverlapPost = ep.title;
+        break;
+      }
+    }
+  }
+  if (titleOverlap || introOverlapPost) {
+    blocked = true;
+    blockReasons.push(titleOverlap ? 'Duplicate topic/title overlaps existing post' : `Opening text too similar to "${introOverlapPost}"`);
+    checks.push({ label: 'Duplicate Check', status: 'fail', detail: titleOverlap ? 'Title overlaps an existing guide — blocked.' : `Intro closely matches "${introOverlapPost}".` });
+  } else if (title.length > 0) {
+    autoScore += 10;
+    checks.push({ label: 'Duplicate Check', status: 'pass', detail: 'Unique title & opening angle vs published guides.' });
   }
 
-  // 3. Outdated years check (10 pts)
+  // 3. Outdated years check (8 pts)
   const oldYears = [...new Set(combinedText.match(/\b20(?:19|20|21|22|23|24)\b/g) || [])];
   if (!oldYears.length) {
-    score += 10;
-    checks.push({ label: '2026 Date Check', status: 'pass', detail: 'No outdated 2019–2024 dates or keywords found.' });
+    autoScore += 8;
+    checks.push({ label: '2026 Date Check', status: 'pass', detail: 'No outdated 2019–2024 dates or keywords detected.' });
   } else {
-    checks.push({ label: '2026 Date Check', status: 'fail', detail: `Found outdated year(s): ${oldYears.join(', ')}. Update to 2026.` });
+    checks.push({ label: '2026 Date Check', status: 'fail', detail: `Found outdated year(s): ${oldYears.join(', ')}. Update to 2026 or clarify historical context.` });
   }
 
-  // 4. Math & claim sanity check (12 pts)
+  // 4. Math & claim sanity check (10 pts)
   const mathIssues = [];
-  const mulMatches = [...body.matchAll(/(\d+)\s*[×x*]\s*(\d+)\s*=\s*(\d+)/g)];
-  for (const m of mulMatches) {
-    const a = Number(m[1]), b = Number(m[2]), c = Number(m[3]);
-    if (a * b !== c) mathIssues.push(`${a}×${b}≠${c}`);
+  for (const m of body.matchAll(/(?:^|[^\d×x*])(\d+(?:\s*[×x*]\s*\d+)+)\s*=\s*(\d+)/g)) {
+    const factors = m[1].split(/[×x*]/).map((n) => Number(n.trim()));
+    const prod = factors.reduce((acc, n) => acc * n, 1);
+    if (prod !== Number(m[2])) mathIssues.push(`${m[1].replace(/\s+/g, '')}≠${m[2]}`);
   }
-  const addMatches = [...body.matchAll(/(\d+(?:\s*\+\s*\d+){2,})\s*=\s*(\d+)/g)];
-  for (const m of addMatches) {
+  for (const m of body.matchAll(/(?:^|[^\d+])(\d+(?:\s*\+\s*\d+){2,})\s*=\s*(\d+)/g)) {
     const sum = m[1].split('+').reduce((acc, n) => acc + Number(n.trim()), 0);
     if (sum !== Number(m[2])) mathIssues.push(`${m[1].replace(/\s+/g, '')}≠${m[2]}`);
   }
@@ -2224,103 +2259,119 @@ function runArticleQualityCheck(draft, existingPosts = []) {
     const claimedMins = Number(titleHrMatch[1]) * 60;
     const bodyMins = Number(bodyMinWeeklyMatch[1]);
     if (bodyMins > 0 && claimedMins > bodyMins * 1.5) {
-      mathIssues.push(`Title claims ${titleHrMatch[1]}h/week (${claimedMins}m) vs walkthrough ${bodyMins}m/week`);
+      mathIssues.push(`Title claims ${titleHrMatch[1]}h/wk (${claimedMins}m) vs walkthrough ${bodyMins}m/wk`);
     }
   }
   if (!mathIssues.length) {
-    score += 12;
+    autoScore += 10;
     checks.push({ label: 'Math & Claims', status: 'pass', detail: 'No arithmetic or weekly-claim mismatches detected.' });
   } else {
     checks.push({ label: 'Math & Claims', status: 'fail', detail: mathIssues.slice(0, 2).join('; ') });
   }
 
-  // 5. Workflow blueprint (8 pts)
+  // 5. Policy & overclaim check (8 pts)
+  const overclaims = [
+    { re: /\bverified searches today\b/i, note: 'Autocomplete predictions are not verified daily searches' },
+    { re: /\bguaranteed\s+(adsense\s+)?approval\b/i, note: 'Google never guarantees AdSense approval' },
+    { re: /\bguaranteed\s+(google\s+)?ranking/i, note: 'Google never guarantees ranking timelines' },
+    { re: /\bgoogle requires\s+\d+\s+(articles|posts|words)\b/i, note: 'Google sets no official article/word count minimum' },
+  ];
+  const hitOverclaims = overclaims.filter((o) => {
+    const m = combinedText.match(o.re);
+    if (!m) return false;
+    const ctx = combinedText.slice(Math.max(0, m.index - 45), m.index + m[0].length + 25);
+    return !/\b(not|no|never|myth|avoid|neither|without)\b/i.test(ctx);
+  });
+  if (!hitOverclaims.length) {
+    autoScore += 8;
+    checks.push({ label: 'Policy Accuracy', status: 'pass', detail: 'No misleading Google policy or guarantee claims spotted.' });
+  } else {
+    checks.push({ label: 'Policy Accuracy', status: 'fail', detail: hitOverclaims[0].note });
+  }
+
+  // 6. Uncited percentage / stats warning (6 pts)
+  const pctMatches = body.match(/\b\d{1,3}(?:\.\d+)?%/g) || [];
+  const extInlineLinks = [...body.matchAll(/\[[^\]]+\]\((https:\/\/[^\s)]+)\)/g)].map((m) => m[1]);
+  if (!pctMatches.length || extInlineLinks.length >= 1) {
+    autoScore += 6;
+    checks.push({ label: 'Stats & Citations', status: 'pass', detail: pctMatches.length ? `${pctMatches.length} % figure(s) alongside ${extInlineLinks.length} external link(s) — verify manually.` : 'No unsupported % claims detected.' });
+  } else {
+    checks.push({ label: 'Stats & Citations', status: 'warn', detail: `Found ${pctMatches.length} % claim(s) (e.g. ${pctMatches[0]}) with no inline source link.` });
+  }
+
+  // 7. Official external sources & tool cards (8 pts)
+  const toolMatches = [...body.matchAll(/\[tool:[^\]|]+\|[^\]|]+\|[^\]|]+\|\s*(https:\/\/[^\]\s]+)\s*\]/gi)];
+  const totalSources = extInlineLinks.length + toolMatches.length;
+  if (totalSources >= 2) {
+    autoScore += 8;
+    checks.push({ label: 'Source & Tool Links', status: 'pass', detail: `${extInlineLinks.length} inline source(s) + ${toolMatches.length} tool card(s). Run link check.` });
+  } else if (totalSources === 1) {
+    autoScore += 4;
+    checks.push({ label: 'Source & Tool Links', status: 'warn', detail: 'Only 1 external HTTPS link — cite official vendor/docs pages.' });
+  } else {
+    checks.push({ label: 'Source & Tool Links', status: 'fail', detail: 'No verified HTTPS external sources or [tool: ...] cards.' });
+  }
+
+  // 8. Visual Guide Map (6 pts)
   const wfMatch = body.match(/\[workflow:\s*([^\]]+)\]/i);
   const wfSteps = wfMatch ? wfMatch[1].split(/\s*(?:->|→)\s*/).map((s) => s.trim()).filter(Boolean) : [];
   if (wfSteps.length >= 3 && wfSteps.length <= 5) {
-    score += 8;
-    checks.push({ label: 'Visual Guide Map', status: 'pass', detail: `${wfSteps.length} clean stages ready for SVG + HTML list.` });
-  } else if (wfSteps.length > 0) {
-    score += 4;
-    checks.push({ label: 'Visual Guide Map', status: 'warn', detail: `Has ${wfSteps.length} stages (best: 3–4 short stages).` });
+    autoScore += 6;
+    checks.push({ label: 'Visual Guide Map', status: 'pass', detail: `${wfSteps.length} stages ready for SVG + HTML step list.` });
   } else {
-    checks.push({ label: 'Visual Guide Map', status: 'fail', detail: 'Missing [workflow: A -> B -> C -> D] line.' });
+    checks.push({ label: 'Visual Guide Map', status: 'warn', detail: 'Add [workflow: Stage 1 -> Stage 2 -> Stage 3 -> Stage 4].' });
   }
 
-  // 6. Comparison table (7 pts)
-  if (/\|[\s:-]+\|/.test(body)) {
-    score += 7;
-    checks.push({ label: 'Comparison Table', status: 'pass', detail: 'Markdown comparison table detected.' });
+  // 9. Cover image presence & uniqueness (5 pts)
+  const recentCovers = new Set((existingPosts || []).slice(0, 3).map((p) => String(p.coverImage || '').split('/').pop()).filter(Boolean));
+  const curCoverFile = coverImage.split('/').pop();
+  if (!coverImage) {
+    checks.push({ label: 'Cover Image', status: 'fail', detail: 'Missing cover image URL/asset.' });
+  } else if (curCoverFile && recentCovers.has(curCoverFile)) {
+    autoScore += 2;
+    checks.push({ label: 'Cover Image', status: 'warn', detail: `Same image (${curCoverFile}) used in recent 3 posts.` });
   } else {
-    checks.push({ label: 'Comparison Table', status: 'warn', detail: 'Add a | Tool | Limit | Note | table.' });
+    autoScore += 5;
+    checks.push({ label: 'Cover Image', status: 'pass', detail: `Unique cover assigned (${curCoverFile || 'custom URL'}).` });
   }
 
-  // 7. Verified tool cards (8 pts)
-  const toolMatches = [...body.matchAll(/\[tool:[^\]|]+\|[^\]|]+\|[^\]|]+\|\s*(https:\/\/[^\]\s]+)\s*\]/gi)];
-  if (toolMatches.length >= 2) {
-    score += 8;
-    checks.push({ label: 'Official Tool Links', status: 'pass', detail: `${toolMatches.length} verified HTTPS tool cards.` });
-  } else if (toolMatches.length === 1) {
-    score += 4;
-    checks.push({ label: 'Official Tool Links', status: 'warn', detail: 'Only 1 [tool: ...] card (recommended: 2+).' });
+  // 10. Table & honest limitations (6 pts)
+  const hasTable = /\|[\s:-]+\|/.test(body);
+  const hasLimits = /limitation|who should skip|pros\s*\*?\*?\s*[\s\S]{0,400}cons/i.test(body);
+  if (hasTable && hasLimits) {
+    autoScore += 6;
+    checks.push({ label: 'Table & Limitations', status: 'pass', detail: 'Includes comparison table and honest limitations.' });
   } else {
-    checks.push({ label: 'Official Tool Links', status: 'warn', detail: 'Missing [tool: Name | Tier | Benefit | https://...] lines.' });
+    autoScore += (hasTable || hasLimits) ? 3 : 0;
+    checks.push({ label: 'Table & Limitations', status: 'warn', detail: !hasLimits ? 'Add a "Real Limitations & Who Should Skip" section.' : 'Consider adding a comparison table.' });
   }
 
-  // 8. Real limitations section (7 pts)
-  if (/limitation|who should skip|pros\s*\*?\*?\s*[\s\S]{0,400}cons/i.test(body)) {
-    score += 7;
-    checks.push({ label: 'Honest Limitations', status: 'pass', detail: 'Includes pros, cons, or who-should-skip guidance.' });
-  } else {
-    checks.push({ label: 'Honest Limitations', status: 'warn', detail: 'Add a "Real Limitations & Who Should Skip" section.' });
-  }
-
-  // 9. FAQs (6 pts)
-  if (faqs.length >= 3) {
-    score += 6;
-    checks.push({ label: 'FAQ Section', status: 'pass', detail: `${faqs.length} reader FAQs included.` });
-  } else if (faqs.length > 0) {
-    score += 3;
-    checks.push({ label: 'FAQ Section', status: 'warn', detail: `Only ${faqs.length} FAQ(s) (recommended: 3–4).` });
-  } else {
-    checks.push({ label: 'FAQ Section', status: 'warn', detail: 'No structured FAQs attached.' });
-  }
-
-  // 10. SEO title & meta length (6 pts)
+  // 11. SEO meta & clean internal link (5 pts)
   const titleOk = title.length >= 35 && title.length <= 88;
   const metaOk = meta.length >= 120 && meta.length <= 165;
-  if (titleOk && metaOk) {
-    score += 6;
-    checks.push({ label: 'SEO Meta & Title', status: 'pass', detail: `Title ${title.length} chars, meta ${meta.length} chars.` });
-  } else {
-    score += 3;
-    checks.push({ label: 'SEO Meta & Title', status: 'warn', detail: `Title ${title.length}c (35–88), meta ${meta.length}c (120–165).` });
-  }
-
-  // 11. Internal link hygiene (5 pts)
   const internalLinks = [...body.matchAll(/\[([^\]]+)\]\((\/post\/[^\s)]+)\)/g)];
   const hasRawSlugLabel = internalLinks.some((m) => m[1].trim().startsWith('/post/'));
-  if (internalLinks.length >= 1 && !hasRawSlugLabel) {
-    score += 5;
-    checks.push({ label: 'Internal Linking', status: 'pass', detail: `${internalLinks.length} clean internal link(s).` });
-  } else if (hasRawSlugLabel) {
-    score += 2;
-    checks.push({ label: 'Internal Linking', status: 'warn', detail: 'Replace raw /post/... link text with the actual guide title.' });
+  if (titleOk && metaOk && internalLinks.length >= 1 && !hasRawSlugLabel) {
+    autoScore += 5;
+    checks.push({ label: 'SEO & Internal Links', status: 'pass', detail: `Title ${title.length}c, meta ${meta.length}c, ${internalLinks.length} clean internal link(s).` });
   } else {
-    checks.push({ label: 'Internal Linking', status: 'warn', detail: 'Add 1 internal link to a related guide.' });
+    autoScore += 2;
+    checks.push({ label: 'SEO & Internal Links', status: 'warn', detail: hasRawSlugLabel ? 'Replace raw /post/... link text with article title.' : `Check title (${title.length}c), meta (${meta.length}c), internal link (${internalLinks.length}).` });
   }
 
-  // 12. Human tone / AI clichés (5 pts)
+  // 12. Human tone & FAQs (3 pts)
   const cliches = ["in today's fast-paced", "in today's digital landscape", "delve into", "game-changer", "unlock the power", "in conclusion"];
   const hitCliches = cliches.filter((c) => body.toLowerCase().includes(c));
-  if (!hitCliches.length) {
-    score += 5;
-    checks.push({ label: 'Human Editorial Tone', status: 'pass', detail: 'No generic AI cliché phrases found.' });
+  if (!hitCliches.length && faqs.length >= 3) {
+    autoScore += 3;
+    checks.push({ label: 'Tone & FAQs', status: 'pass', detail: `${faqs.length} FAQs, no generic AI clichés.` });
   } else {
-    checks.push({ label: 'Human Editorial Tone', status: 'warn', detail: `Remove cliché: "${hitCliches[0]}".` });
+    checks.push({ label: 'Tone & FAQs', status: 'warn', detail: hitCliches.length ? `Remove cliché: "${hitCliches[0]}".` : `Only ${faqs.length} FAQ(s) (recommend 3–4).` });
   }
 
-  return { score: Math.min(100, Math.max(0, score)), checks };
+  const maxAuto = 85;
+  const clampedAuto = Math.min(maxAuto, Math.max(0, autoScore));
+  return { autoScore: clampedAuto, maxAuto, score: clampedAuto, checks, blocked, blockReasons };
 }
 
 function updateMetaCounterUi() {
@@ -2331,16 +2382,27 @@ function updateMetaCounterUi() {
   cntEl.textContent = `(${len} chars · ideal 120–165)`;
 }
 
-function renderDraftReviewPanel(draft) {
+function renderDraftReviewPanel(draft, { resetHuman = false } = {}) {
   const card = document.getElementById('cr-draft-review');
   const badge = document.getElementById('qc-score-badge');
   const list = document.getElementById('qc-checks-list');
+  const approveBtn = document.getElementById('btn-cr-approve-publish');
   if (!card || !badge || !list || !draft) return;
 
-  const { score, checks } = runArticleQualityCheck(draft, posts);
-  badge.className = 'qc-score-badge ' + (score >= 80 ? 'good' : score >= 60 ? 'warn' : 'bad');
-  const label = score >= 80 ? 'Ready to Publish' : score >= 60 ? 'Review Flags First' : 'Needs Edits';
-  badge.textContent = `Score: ${score} / 100 · ${label}`;
+  if (resetHuman) resetHumanVerifyBoxes();
+  const { autoScore, maxAuto, checks, blocked, blockReasons } = runArticleQualityCheck(draft, posts);
+  const humanScore = computeHumanVerifyScore();
+  const total = autoScore + humanScore;
+
+  badge.className = 'qc-score-badge ' + (blocked ? 'bad' : total >= 85 ? 'good' : total >= 65 ? 'warn' : 'bad');
+  badge.textContent = blocked
+    ? `Blocked (${autoScore}/${maxAuto}) · Fix Errors`
+    : `Auto: ${autoScore}/${maxAuto} · Human: ${humanScore}/15 (${total}/100)`;
+
+  if (approveBtn) {
+    approveBtn.disabled = blocked;
+    approveBtn.title = blocked ? blockReasons.join('; ') : '';
+  }
 
   list.innerHTML = checks.map((c) => {
     const icon = c.status === 'pass' ? '✓' : c.status === 'warn' ? '!' : '✗';
@@ -2436,9 +2498,11 @@ async function runGenerateDraftPipeline({ forcedTopic = '', forcedCategory = '' 
       faqs: Array.isArray(art.faqs) ? art.faqs : [],
     };
 
-    renderDraftReviewPanel(pendingDraft);
+    renderDraftReviewPanel(pendingDraft, { resetHuman: true });
     const qc = runArticleQualityCheck(pendingDraft, posts);
-    statusEl.textContent = `Draft ready! Quality Score: ${qc.score}/100. Review the checklist below, edit anything flagged, then tap "Approve & Publish Live".`;
+    statusEl.textContent = qc.blocked
+      ? `Draft blocked (${qc.autoScore}/${qc.maxAuto}): ${qc.blockReasons.join('; ')}. Fix below before publishing.`
+      : `Draft ready! Auto Score: ${qc.autoScore}/${qc.maxAuto}. Complete the 3 human checks below (+15 pts) before publishing live.`;
   } catch (e) {
     statusEl.textContent = 'Error: ' + (e.message || 'Draft generation failed');
   } finally {
@@ -2461,16 +2525,13 @@ async function publishApprovedPendingDraft() {
     statusEl.textContent = 'Enter GitHub Repo (owner/repo) and GitHub Token above so it can publish live.';
     return;
   }
-  if (!draft.title || draft.bodyMarkdown.split(/\s+/).filter(Boolean).length < 300) {
-    statusEl.textContent = 'Draft title is blank or body is under 300 words. Add more helpful content before publishing.';
-    return;
-  }
-  if (hasTopicOverlap(draft.title, posts)) {
-    statusEl.textContent = `Title "${draft.title}" overlaps an existing guide. Edit the title to make it unique before publishing.`;
-    return;
-  }
-
   const qc = runArticleQualityCheck(draft, posts);
+  if (qc.blocked) {
+    renderDraftReviewPanel(draft);
+    statusEl.textContent = `Cannot publish: ${qc.blockReasons.join('; ')}.`;
+    return;
+  }
+  const totalScore = qc.autoScore + computeHumanVerifyScore();
   renderDraftReviewPanel(draft);
   if (approveBtn) approveBtn.disabled = true;
   try {
@@ -2484,20 +2545,21 @@ async function publishApprovedPendingDraft() {
       await saveSiteFile('sitemap.xml', sitemapXml);
     }
     if (ghRepo.includes('/') && ghToken) {
-      statusEl.textContent = `Publishing "${newPost.title}" (Score ${qc.score}/100) to GitHub...`;
+      statusEl.textContent = `Publishing "${newPost.title}" (Score ${totalScore}/100) to GitHub...`;
       await pushGithubFileDirect(ghRepo, ghToken, 'website/data/posts.json', JSON.stringify(posts, null, 2), `feat: publish reviewed article "${newPost.title}"`);
       await pushGithubFileDirect(ghRepo, ghToken, 'website/sitemap.xml', sitemapXml, 'chore: update sitemap.xml');
       await pingSearchEnginesNow(newPost.slug);
     }
 
     pendingDraft = null;
+    resetHumanVerifyBoxes();
     document.getElementById('cr-draft-review')?.classList.add('hidden');
     renderHomeFeed();
     document.getElementById('cr-topic').value = '';
     if (document.getElementById('cr-image-url')) document.getElementById('cr-image-url').value = '';
     if (document.getElementById('cr-cover-theme')) document.getElementById('cr-cover-theme').value = 'auto';
     document.getElementById('cr-manual-body').value = '';
-    statusEl.textContent = `Published "${newPost.title}" (Quality Score ${qc.score}/100) + notified search engines! Live on Cloudflare in ~20 seconds.`;
+    statusEl.textContent = `Published "${newPost.title}" (Review Score ${totalScore}/100) + notified search engines! Live on Cloudflare in ~20 seconds.`;
   } catch (e) {
     posts = posts.filter((p) => p.id !== draft.id);
     statusEl.textContent = 'Error: ' + (e.message || 'Publish failed');
@@ -2517,9 +2579,56 @@ document.getElementById('btn-cr-recheck')?.addEventListener('click', () => {
   const draft = syncPendingDraftFromInputs();
   if (!draft) return;
   renderDraftReviewPanel(draft);
-  const { score } = runArticleQualityCheck(draft, posts);
+  const { autoScore, maxAuto, blocked } = runArticleQualityCheck(draft, posts);
+  const human = computeHumanVerifyScore();
   const statusEl = document.getElementById('cr-pub-status');
-  if (statusEl) statusEl.textContent = `Re-checked draft! Updated Quality Score: ${score}/100.`;
+  if (statusEl) {
+    statusEl.textContent = blocked
+      ? `Blocked (${autoScore}/${maxAuto}): fix red items before publishing.`
+      : `Re-checked! Auto: ${autoScore}/${maxAuto} · Human: ${human}/15 (${autoScore + human}/100).`;
+  }
+});
+
+['hv-tools', 'hv-claims', 'hv-image'].forEach((id) => {
+  document.getElementById(id)?.addEventListener('change', () => {
+    if (!pendingDraft) return;
+    const draft = syncPendingDraftFromInputs();
+    if (draft) renderDraftReviewPanel(draft);
+  });
+});
+
+document.getElementById('btn-cr-check-links')?.addEventListener('click', async () => {
+  const draft = syncPendingDraftFromInputs();
+  const out = document.getElementById('qc-links-status');
+  if (!draft || !out) return;
+  const urls = [...new Set([
+    ...[...draft.bodyMarkdown.matchAll(/\[[^\]]+\]\((https?:\/\/[^\s)]+)\)/g)].map((m) => m[1]),
+    ...[...draft.bodyMarkdown.matchAll(/\[tool:[^\]|]+\|[^\]|]+\|[^\]|]+\|\s*(https?:\/\/[^\]\s]+)\s*\]/gi)].map((m) => m[1]),
+  ])];
+  if (!urls.length) {
+    out.textContent = 'No external links found in this draft.';
+    return;
+  }
+  const insecure = urls.filter((u) => !/^https:\/\//i.test(u));
+  const invalid = urls.filter((u) => { try { new URL(u); return false; } catch { return true; } });
+  out.textContent = `Checking ${urls.length} external link(s)...`;
+  let corsNote = 0;
+  let reachOk = 0;
+  for (const u of urls.slice(0, 8)) {
+    try {
+      await fetch(u, { method: 'HEAD', mode: 'no-cors' });
+      reachOk++;
+    } catch {
+      corsNote++;
+    }
+  }
+  const warns = [];
+  if (insecure.length) warns.push(`${insecure.length} non-HTTPS link(s)`);
+  if (invalid.length) warns.push(`${invalid.length} malformed URL(s)`);
+  if (corsNote) warns.push(`${corsNote} could not be reached from browser`);
+  out.textContent = warns.length
+    ? `Link check flagged: ${warns.join(', ')}. Tap any questionable link manually before publishing.`
+    : `Checked ${urls.length} valid HTTPS URL(s) (${reachOk} responded via browser probe). Browser CORS limits status codes—spot-check key pages manually.`;
 });
 
 document.getElementById('btn-cr-approve-publish')?.addEventListener('click', async () => {
@@ -2528,6 +2637,7 @@ document.getElementById('btn-cr-approve-publish')?.addEventListener('click', asy
 
 document.getElementById('btn-cr-discard-draft')?.addEventListener('click', () => {
   pendingDraft = null;
+  resetHumanVerifyBoxes();
   document.getElementById('cr-draft-review')?.classList.add('hidden');
   const statusEl = document.getElementById('cr-pub-status');
   if (statusEl) statusEl.textContent = 'Draft discarded. Pick a new topic anytime.';
