@@ -746,7 +746,7 @@ function toggleSavedSlug(slug) {
 
 function renderCategoriesAndExtras() {
   const savedCount = getSavedSlugs().filter((s) => posts.some((p) => p.slug === s)).length;
-  const cats = ['ALL', ...(siteConfig.categories || ['AI & Automation', 'Online Business', 'Tech Guides']), ...(savedCount ? ['__SAVED__'] : [])];
+  const cats = ['ALL', ...(siteConfig.categories || ['AI & Automation', 'Online Business', 'Tech Guides', 'Productivity', 'Freelancing', 'Digital Marketing']), ...(savedCount ? ['__SAVED__'] : [])];
   document.getElementById('category-bar').innerHTML = cats.map((c) => `
     <button class="cat-pill ${c === activeCategory ? 'active' : ''}" onclick="setCategory('${escapeHtml(c)}')">${c === 'ALL' ? 'All Guides' : c === '__SAVED__' ? `Saved (${savedCount})` : escapeHtml(c)}</button>
   `).join('');
@@ -823,7 +823,7 @@ function renderHomeFeed() {
 }
 
 function renderSidebarStats() {
-  const cats = siteConfig.categories || ['AI & Automation', 'Online Business', 'Tech Guides', 'Productivity'];
+  const cats = siteConfig.categories || ['AI & Automation', 'Online Business', 'Tech Guides', 'Productivity', 'Freelancing', 'Digital Marketing'];
   const popEl = document.getElementById('sidebar-popular');
   if (popEl && posts.length) {
     const ranked = [...posts]
@@ -1842,7 +1842,7 @@ document.getElementById('contact-form').addEventListener('submit', async (ev) =>
 function hydrateCreatorPublisherForm() {
   const catSel = document.getElementById('cr-category');
   if (catSel) {
-    const cats = siteConfig.categories || ['AI & Automation', 'Online Business', 'Tech Guides', 'Productivity'];
+    const cats = siteConfig.categories || ['AI & Automation', 'Online Business', 'Tech Guides', 'Productivity', 'Freelancing', 'Digital Marketing'];
     catSel.innerHTML = cats.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
   }
   try {
@@ -1872,7 +1872,12 @@ function parseAiJsonObject(raw) {
 
 function normalizeGeneratedArticle(art, fallbackTopic) {
   if (!art || typeof art !== 'object') return null;
-  const body = String(art.bodyMarkdown || art.markdown || art.content || art.article || art.body || '').trim();
+  const rawBody = String(art.bodyMarkdown || art.markdown || art.content || art.article || art.body || '');
+  const body = rawBody
+    .replace(/\r\n/g, '\n')
+    .replace(/\\[ \t]*\n/g, '\n')
+    .replace(/\\[ \t]*$/g, '')
+    .trim();
   const wordCount = body.split(/\s+/).filter(Boolean).length;
   return {
     ...art,
@@ -1991,7 +1996,7 @@ async function callSingleArticleGeneration(aiKey, prompt) {
 
 async function generateArticleFromBrowser(rawKey, topic, category) {
   const aiKey = String(rawKey || '').trim();
-  const targetTopic = topic || 'How Solo Creators Cut Weekly Admin Work Using Free Browser Tools';
+  const targetTopic = String(topic || '').trim() || `Fresh Practical ${category || 'Productivity'} Guide`;
   const existingTitles = posts.slice(0, 25).map((p) => `- ${p.title}`).join('\n');
   const existingLinks = posts.slice(0, 5).map((p) => `- "${p.title}" -> /post/${p.slug}`).join('\n');
   const prompt = [
@@ -2005,14 +2010,15 @@ async function generateArticleFromBrowser(rawKey, topic, category) {
     '- STRICT MATH VERIFICATION: Double-check EVERY number before writing. If the title promises X hours/minutes saved weekly or monthly, every step in the walkthrough MUST sum to that exact total (weekly × 4 = monthly). Verify all call/limit math (e.g., 3 × 30 min × 4 = 360 min/month). Never contradict your own title or table.',
     '- STRICT TOOL ACCURACY: Only cite real, verified tools and official domains (e.g. notion.so, zapier.com, make.com, notebooklm.google.com, perplexity.ai, otter.ai, calendly.com, trello.com, cloudflare.com). NEVER invent non-existent Chrome extensions (e.g., Make.com is a cloud web automation platform, NOT a Chrome extension; Trello for Gmail is a Google Workspace add-on). Remind readers to check official pricing pages since free-tier caps change.',
     '- NEVER use generic AI clichés like "In today\'s fast-paced world", "In today\'s digital landscape", "delve into", "game-changer", "revolutionize", "unlock the power", or "In conclusion". Open with a concrete, specific problem.',
-    '- Include a realistic concrete walkthrough example with exact time/cost numbers and honest free-tier limits.',
+    '- Include a realistic concrete walkthrough example clearly labeled as an illustrative scenario, with honest free-tier limits.',
     '- Include a dedicated "## Real Limitations & Who Should Skip This" section showing honest pros, cons, and edge cases.',
     '- Internal links MUST use the actual article title as link text (e.g. [Guide Title](/post/slug)), NEVER a raw /post/... path as visible link text.',
+    '- Include at least 1 official inline source link (e.g. [Google Support](https://support.google.com/...)) in addition to tool cards.',
     'Formatting rules for bodyMarkdown:',
-    '- Use clear ## headings, ### subheadings, and a numbered step-by-step action list.',
+    '- Use clear ## headings, ### subheadings, and a numbered step-by-step action list. Do NOT put trailing backslashes (\\) at the end of lines.',
     '- Include ONE workflow diagram block line with EXACTLY 4 short stages (2-4 words each): [workflow: Stage One -> Stage Two -> Stage Three -> Stage Four]',
-    '- Include AT LEAST TWO visual tool showcase lines formatted exactly as: [tool: Tool Name | Free Plan | 1-sentence what it solves | https://official-site.com]',
-    '- Include ONE clean Markdown comparison table (| Column | Column | Column |) with concrete verified numbers.',
+    '- Include AT LEAST TWO visual tool showcase lines formatted exactly as: [tool: Tool Name | Free Tier (limits apply) | 1-sentence what it solves | https://official-site.com]',
+    '- Include ONE clean Markdown comparison table (| Column | Column | Column |) with concrete verified details.',
     'Return ONLY valid JSON with keys:',
     '- title (fresh, specific, non-clickbait)',
     '- slug',
@@ -2122,46 +2128,47 @@ document.getElementById('btn-cr-unlock')?.addEventListener('click', async () => 
   }
 });
 
-async function fetchLiveTrendsForCreator() {
+async function fetchLiveTrendsForCreator(preferredCategory = '') {
+  const prefCat = String(preferredCategory || '').trim();
   let rawList = [];
   if (!isLocalServer) {
     try {
-      const r = await fetch('/api/creator/trends?t=' + Date.now(), { headers: getCreatorAuthHeaders() });
+      const catParam = prefCat ? `&category=${encodeURIComponent(prefCat)}` : '';
+      const r = await fetch('/api/creator/trends?t=' + Date.now() + catParam, { headers: getCreatorAuthHeaders() });
       if (r.ok) {
         const j = await r.json();
         if (Array.isArray(j.trends) && j.trends.length) rawList = j.trends;
       }
     } catch { /* fallback below */ }
-  } else {
-    try {
-      const r = await fetch('/api/proxy', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: 'https://dev.to/api/articles?top=1&per_page=10', method: 'GET' }),
-      });
-      if (r.ok) {
-        const arr = await r.json();
-        if (Array.isArray(arr) && arr.length) {
-          rawList = arr.slice(0, 8).map((a) => ({
-            source: 'Dev.to Top',
-            topic: a.title,
-            category: 'AI & Automation',
-            score: 8,
-          }));
-        }
-      }
-    } catch { /* fallback */ }
   }
   const backups = [
-    { source: 'High-Intent Search', topic: 'Best Free AI Invoice and Proposal Generators for Freelancers', category: 'Online Business', score: 9 },
-    { source: 'High-Intent Search', topic: 'How Small Agencies Automate Client Onboarding with Free Zapier Alternatives', category: 'AI & Automation', score: 9 },
-    { source: 'High-Intent Search', topic: 'Free AI Research Assistants Compared for Faster Fact-Checked Writing', category: 'Productivity', score: 8 },
-    { source: 'High-Intent Search', topic: 'Zero-Cost Email Newsletter Automation Stack for Solo Creators', category: 'Online Business', score: 8 },
-    { source: 'High-Intent Search', topic: 'How Students Use NotebookLM and Perplexity for Exam Prep Without Plagiarism', category: 'Productivity', score: 8 },
+    { source: 'Curated Productivity', topic: 'How to Set Up Inbox Zero in Gmail Using Free Labels and Filters', category: 'Productivity', score: 9 },
+    { source: 'Curated Productivity', topic: 'Simple Weekly Planning Routine in Google Calendar for Deep Focus', category: 'Productivity', score: 9 },
+    { source: 'Curated Productivity', topic: 'Free Website Blockers Compared for Distraction-Free Study and Work', category: 'Productivity', score: 8 },
+    { source: 'Curated Freelancing', topic: 'How to Write Clear Freelance Project Scopes to Prevent Scope Creep', category: 'Freelancing', score: 9 },
+    { source: 'Curated Freelancing', topic: 'Free Invoice and Payment Tracking Workflow for Solo Freelancers', category: 'Freelancing', score: 9 },
+    { source: 'Curated Digital Marketing', topic: 'Zero-Cost Email Newsletter Welcome Sequence Guide for New Blogs', category: 'Digital Marketing', score: 9 },
+    { source: 'Curated Digital Marketing', topic: 'Practical On-Page SEO Checklist Before Publishing Any How-To Guide', category: 'Digital Marketing', score: 8 },
+    { source: 'Curated Online Business', topic: 'How Solo Creators Plan Digital Products Without Paid Software', category: 'Online Business', score: 9 },
+    { source: 'Curated Online Business', topic: 'Lean Monthly Expense Tracking System for Micro Online Businesses', category: 'Online Business', score: 8 },
+    { source: 'Curated Tech Guides', topic: 'Practical Password Manager and 2FA Setup Guide Using Free Tiers', category: 'Tech Guides', score: 9 },
+    { source: 'Curated Tech Guides', topic: 'How to Back Up Important Work Files Safely Across Free Cloud Storage', category: 'Tech Guides', score: 8 },
+    { source: 'Curated AI & Automation', topic: 'How Small Agencies Automate Lead Intake Forms With Free Webhooks', category: 'AI & Automation', score: 9 },
+    { source: 'Curated AI & Automation', topic: 'Practical Prompt Templates for Editing Clearer Technical Tutorials', category: 'AI & Automation', score: 8 },
   ];
   const combined = [...rawList, ...backups];
-  const unique = combined.filter((item) => !hasTopicOverlap(item.topic, posts));
-  return unique.length ? unique : combined.slice(0, 6);
+  const seen = new Set();
+  const deduped = combined.filter((item) => {
+    const k = String(item?.topic || '').trim().toLowerCase();
+    if (!k || seen.has(k) || hasTopicOverlap(item.topic, posts)) return false;
+    seen.add(k);
+    return true;
+  });
+  if (prefCat) {
+    const exact = deduped.filter((item) => String(item.category || '').toLowerCase() === prefCat.toLowerCase());
+    if (exact.length) return [...exact, ...deduped.filter((i) => !exact.includes(i))].slice(0, 10);
+  }
+  return deduped.slice(0, 10);
 }
 
 async function pingSearchEnginesNow(newPostSlug = '') {
@@ -2451,8 +2458,8 @@ async function runGenerateDraftPipeline({ forcedTopic = '', forcedCategory = '' 
   const statusEl = document.getElementById('cr-pub-status');
   const btn = document.getElementById('btn-cr-publish');
   const oneClickBtn = document.getElementById('btn-cr-oneclick-trend');
-  const topic = forcedTopic || document.getElementById('cr-topic').value.trim();
   const category = forcedCategory || document.getElementById('cr-category').value || 'AI & Automation';
+  let topic = forcedTopic || document.getElementById('cr-topic').value.trim();
   const aiKey = document.getElementById('cr-ai-key').value.trim();
   const ghRepo = document.getElementById('cr-gh-repo').value.trim();
   const ghToken = document.getElementById('cr-gh-token').value.trim();
@@ -2468,15 +2475,28 @@ async function runGenerateDraftPipeline({ forcedTopic = '', forcedCategory = '' 
     statusEl.textContent = 'Enter your Free AI Key once above (Groq / Gemini / OpenRouter), or fill in manual topic + content.';
     return;
   }
-  if (topic && hasTopicOverlap(topic, posts)) {
-    statusEl.textContent = 'Similar topic is already published on your site! Pick a fresh unique topic to protect AdSense quality.';
-    return;
-  }
 
   if (btn) btn.disabled = true;
   if (oneClickBtn) oneClickBtn.disabled = true;
   try {
-    statusEl.textContent = aiKey ? `Drafting & fact-checking guide for "${topic || 'Trending Topic'}"...` : 'Running quality check on your draft...';
+    if (!topic && aiKey) {
+      statusEl.textContent = `Finding a fresh trending title in "${category}"...`;
+      const trends = await fetchLiveTrendsForCreator(category);
+      const pick = trends.find((t) => String(t.category || '').toLowerCase() === category.toLowerCase() && !hasTopicOverlap(t.topic, posts))
+        || trends.find((t) => !hasTopicOverlap(t.topic, posts));
+      if (!pick) {
+        statusEl.textContent = `Could not find a unique trend automatically for "${category}". Type a fresh topic or try another category.`;
+        return;
+      }
+      topic = pick.topic;
+      const topicEl = document.getElementById('cr-topic');
+      if (topicEl) topicEl.value = topic;
+    }
+    if (topic && hasTopicOverlap(topic, posts)) {
+      statusEl.textContent = 'Similar topic is already published on your site! Leave Topic blank to auto-find a fresh title.';
+      return;
+    }
+    statusEl.textContent = aiKey ? `Drafting & fact-checking guide in "${category}" for "${topic}"...` : 'Running quality check on your draft...';
     const art = aiKey
       ? await generateArticleFromBrowser(aiKey, topic, category)
       : {
@@ -2671,11 +2691,12 @@ function bindCreatorConsoleEvents() {
   document.getElementById('btn-cr-scan-trends')?.addEventListener('click', async () => {
     const chipsHost = document.getElementById('cr-trend-chips');
     const statusEl = document.getElementById('cr-pub-status');
-    if (chipsHost) chipsHost.innerHTML = '<span class="muted">Scanning Google Trends, Search Intent, Reddit &amp; Dev.to...</span>';
-    const trends = await fetchLiveTrendsForCreator();
+    const selectedCat = document.getElementById('cr-category')?.value || '';
+    if (chipsHost) chipsHost.innerHTML = `<span class="muted">Finding fresh trending titles for <strong>${escapeHtml(selectedCat || 'all categories')}</strong>...</span>`;
+    const trends = await fetchLiveTrendsForCreator(selectedCat);
     if (chipsHost) {
       chipsHost.innerHTML = trends.map((t) => `
-        <button type="button" class="trend-chip" data-topic="${escapeHtml(t.topic)}" data-cat="${escapeHtml(t.category)}">
+        <button type="button" class="trend-chip" data-topic="${escapeHtml(t.topic)}" data-cat="${escapeHtml(selectedCat || t.category)}">
           <small>${escapeHtml(t.source)}</small>${escapeHtml(t.topic)}
         </button>
       `).join('');
@@ -2684,7 +2705,7 @@ function bindCreatorConsoleEvents() {
           document.getElementById('cr-topic').value = chip.dataset.topic || '';
           const catSel = document.getElementById('cr-category');
           if (catSel && chip.dataset.cat) catSel.value = chip.dataset.cat;
-          if (statusEl) statusEl.textContent = `Selected trending topic (${chip.dataset.cat}). Tap "Generate Draft & Run Quality Check"!`;
+          if (statusEl) statusEl.textContent = `Selected unique title for "${chip.dataset.cat}". Tap "Generate Draft & Run Quality Check"!`;
         });
       });
     }
@@ -2693,17 +2714,21 @@ function bindCreatorConsoleEvents() {
   document.getElementById('btn-cr-oneclick-trend')?.addEventListener('click', async () => {
     const statusEl = document.getElementById('cr-pub-status');
     const aiKey = document.getElementById('cr-ai-key').value.trim();
+    const selectedCat = document.getElementById('cr-category')?.value || 'Productivity';
     if (!aiKey) {
-      if (statusEl) statusEl.textContent = 'First paste your Free AI Key above once (Groq / Gemini / OpenRouter).';
+      if (statusEl) statusEl.textContent = 'First paste your Free AI Key above (Groq / Gemini / OpenRouter).';
       return;
     }
-    if (statusEl) statusEl.textContent = 'Finding today\'s #1 un-published rising trend across Google & Tech feeds...';
-    const trends = await fetchLiveTrendsForCreator();
-    const pick = trends.find((t) => !hasTopicOverlap(t.topic, posts)) || trends[0];
+    if (statusEl) statusEl.textContent = `Finding a fresh, non-duplicate trending title in "${selectedCat}"...`;
+    const trends = await fetchLiveTrendsForCreator(selectedCat);
+    const pick = trends.find((t) => String(t.category || '').toLowerCase() === selectedCat.toLowerCase() && !hasTopicOverlap(t.topic, posts))
+      || trends.find((t) => !hasTopicOverlap(t.topic, posts));
+    if (!pick) {
+      if (statusEl) statusEl.textContent = `No unused auto-title left for "${selectedCat}". Type a custom topic above.`;
+      return;
+    }
     document.getElementById('cr-topic').value = pick.topic;
-    const catSel = document.getElementById('cr-category');
-    if (catSel && pick.category) catSel.value = pick.category;
-    await runGenerateDraftPipeline({ forcedTopic: pick.topic, forcedCategory: pick.category });
+    await runGenerateDraftPipeline({ forcedTopic: pick.topic, forcedCategory: selectedCat });
   });
 
   document.getElementById('btn-cr-ping-seo')?.addEventListener('click', async () => {

@@ -120,17 +120,9 @@ const CREATOR_CONSOLE_HTML = `
           <input id="cr-gh-token" type="password" autocomplete="off" placeholder="Enter token for publishing..." />
         </div>
       </div>
-      <div style="display:flex;gap:10px;flex-wrap:wrap;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2)">
-        <button type="button" class="btn-accent" id="btn-cr-oneclick-trend">1-Click Find Trend &amp; Check Draft</button>
-        <button type="button" class="btn-outline" id="btn-cr-scan-trends">Show Today's Live Trends</button>
-      </div>
-      <div id="cr-trend-chips" class="trend-chips-wrap"></div>
-
-      <label for="cr-topic">Article Topic (auto-filled by Trends above, or type your own)</label>
-      <input id="cr-topic" type="text" placeholder="e.g. Best Free AI Workflow Tools for Freelancers" />
       <div class="contact-grid">
         <div>
-          <label for="cr-category">Category</label>
+          <label for="cr-category">1. Pick Category (auto-title matches this)</label>
           <select id="cr-category" style="width:100%;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text)"></select>
         </div>
         <div>
@@ -138,6 +130,14 @@ const CREATOR_CONSOLE_HTML = `
           <input id="cr-gh-repo" type="text" placeholder="alikhan001411/Upwork" />
         </div>
       </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2)">
+        <button type="button" class="btn-accent" id="btn-cr-oneclick-trend">1-Click Auto-Find Title &amp; Draft</button>
+        <button type="button" class="btn-outline" id="btn-cr-scan-trends">Show Trending Titles for Category</button>
+      </div>
+      <div id="cr-trend-chips" class="trend-chips-wrap"></div>
+
+      <label for="cr-topic">Article Topic (Optional — leave blank to auto-find a fresh trending title)</label>
+      <input id="cr-topic" type="text" placeholder="Leave blank for auto-trending title, or type your own..." />
       <div class="contact-grid">
         <div>
           <label for="cr-cover-theme">Article Cover Picture</label>
@@ -682,7 +682,7 @@ async function renderSeoHtmlResponse(env, url, routeInfo) {
   if (routeInfo.type === 'home' || status === 404) {
     const cats = Array.isArray(siteCfg.categories) && siteCfg.categories.length
       ? siteCfg.categories
-      : ['AI & Automation', 'Online Business', 'Tech Guides', 'Productivity'];
+      : ['AI & Automation', 'Online Business', 'Tech Guides', 'Productivity', 'Freelancing', 'Digital Marketing'];
     if (Array.isArray(posts) && posts.length) {
       const [first, ...rest] = posts;
       const firstImg = getCoverImagePathSsr(first);
@@ -725,7 +725,7 @@ async function renderSeoHtmlResponse(env, url, routeInfo) {
   } else {
     const cats = Array.isArray(siteCfg.categories) && siteCfg.categories.length
       ? siteCfg.categories
-      : ['AI & Automation', 'Online Business', 'Tech Guides', 'Productivity'];
+      : ['AI & Automation', 'Online Business', 'Tech Guides', 'Productivity', 'Freelancing', 'Digital Marketing'];
     const footTopicsHtml = [
       `<button class="foot-link" onclick="setCategory('ALL')">All Guides</button>`,
       ...cats.map((c) => `<button class="foot-link" onclick="setCategory('${escapeHtml(c)}')">${escapeHtml(c)}</button>`),
@@ -763,11 +763,55 @@ async function renderSeoHtmlResponse(env, url, routeInfo) {
 
 function classifyTrendCategory(title) {
   const t = String(title || '').toLowerCase();
-  if (/shopify|ecommerce|store|adsense|seo|freelance|income|client|invoice|business|marketing|saas/.test(t)) return 'Online Business';
-  if (/time|habit|notion|calendar|meeting|focus|notes|productivity|desk/.test(t)) return 'Productivity';
-  if (/browser|linux|cloudflare|api|code|app|android|github|software|security|cloud/.test(t)) return 'Tech Guides';
+  if (/freelanc|upwork|fiverr|client|proposal|invoice|contract|retainer|rate|hourly/.test(t)) return 'Freelancing';
+  if (/seo|newsletter|email list|social media|marketing|content strategy|traffic|analytics|conversion|copywriting/.test(t)) return 'Digital Marketing';
+  if (/time|habit|notion|calendar|meeting|focus|notes|productivity|inbox|distraction|block|schedule|planning/.test(t)) return 'Productivity';
+  if (/shopify|ecommerce|store|adsense|income|business|saas|monetiz/.test(t)) return 'Online Business';
+  if (/browser|linux|cloudflare|api|code|app|android|github|software|security|cloud|extension|privacy|backup/.test(t)) return 'Tech Guides';
   return 'AI & Automation';
 }
+
+const CATEGORY_AUTOCOMPLETE_SEEDS = {
+  'AI & Automation': ['best free ai workflow tools for ', 'how to automate repetitive tasks with '],
+  'Online Business': ['how to start a low cost online business ', 'free tools for small ecommerce store '],
+  'Tech Guides': ['best free privacy tools for ', 'how to secure your browser and accounts '],
+  'Productivity': ['how to organize weekly schedule in ', 'best free focus and distraction blocker '],
+  'Freelancing': ['how to find freelance clients without ', 'best free invoicing tools for freelancers '],
+  'Digital Marketing': ['how to grow email newsletter from ', 'free seo checklist for new blog '],
+};
+
+const CATEGORY_EVERGREEN_IDEAS = {
+  'Productivity': [
+    'How to Set Up Inbox Zero in Gmail Using Free Labels and Filters',
+    'Simple Weekly Planning Routine in Google Calendar for Deep Focus',
+    'Free Website Blockers Compared for Distraction-Free Study and Work',
+  ],
+  'Freelancing': [
+    'How to Write Clear Freelance Project Scopes to Prevent Scope Creep',
+    'Free Invoice and Payment Tracking Workflow for Solo Freelancers',
+    'How New Freelancers Build a Clean Client Onboarding Checklist',
+  ],
+  'Digital Marketing': [
+    'Zero-Cost Email Newsletter Welcome Sequence Guide for New Blogs',
+    'Practical On-Page SEO Checklist Before Publishing Any How-To Guide',
+    'How to Turn One Long Guide Into a Week of Useful Social Posts',
+  ],
+  'Online Business': [
+    'How Solo Creators Plan Digital Products Without Paid Software',
+    'Lean Monthly Expense Tracking System for Micro Online Businesses',
+    'Evaluating Free Website Builders vs Custom Workers for Content Sites',
+  ],
+  'Tech Guides': [
+    'Practical Password Manager and 2FA Setup Guide Using Free Tiers',
+    'How to Back Up Important Work Files Safely Across Free Cloud Storage',
+    'Browser Performance Cleanup Checklist for Faster Daily Research',
+  ],
+  'AI & Automation': [
+    'How Small Agencies Automate Lead Intake Forms With Free Webhooks',
+    'Practical Prompt Templates for Editing Clearer Technical Tutorials',
+    'Comparing Free Transcription Fallbacks for Podcasts and Interviews',
+  ],
+};
 
 function topicTokensSsr(str) {
   const stop = new Set(['the', 'and', 'for', 'with', 'how', 'best', 'free', 'tools', 'guide', 'your', 'that', 'this', 'from', 'into', 'using', 'without', '2025', '2026', '2027', 'authoritative', 'complete']);
@@ -793,27 +837,31 @@ function hasTopicOverlapSsr(candidateTopic, existingPosts) {
   });
 }
 
-async function fetchLiveTrendingTopics(posts) {
+async function fetchLiveTrendingTopics(posts, preferredCategory = '') {
   const rawSignals = [];
+  const prefCat = String(preferredCategory || '').trim();
+  const seeds = (prefCat && CATEGORY_AUTOCOMPLETE_SEEDS[prefCat])
+    ? CATEGORY_AUTOCOMPLETE_SEEDS[prefCat]
+    : ['best free ai tools for ', 'how to organize weekly schedule in '];
 
   const withTimeout = (p, ms = 3500) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
 
   await Promise.allSettled([
+    ...seeds.map((seed) => withTimeout(fetch('https://suggestqueries.google.com/complete/search?client=firefox&q=' + encodeURIComponent(seed))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (Array.isArray(j?.[1])) {
+          j[1].slice(0, 6).forEach((q) => {
+            const formatted = String(q || '').trim().replace(/\b\w/g, (ch) => ch.toUpperCase());
+            rawSignals.push({ source: 'Google Search Intent', topic: formatted, category: prefCat || classifyTrendCategory(formatted), boost: prefCat ? 8 : 5 });
+          });
+        }
+      }))),
     withTimeout(fetch('https://trends.google.com/trending/rss?geo=US', { headers: { 'User-Agent': 'KhanScaleBot/1.0' } })
       .then((r) => (r.ok ? r.text() : ''))
       .then((xml) => {
         const matches = [...xml.matchAll(/<item>[\s\S]*?<title>([^<]+)<\/title>/gi)];
         matches.slice(0, 6).forEach((m) => rawSignals.push({ source: 'Google Trends US', topic: m[1].replace(/<!\[CDATA\[|\]\]>/g, '').trim(), boost: 3 }));
-      })),
-    withTimeout(fetch('https://suggestqueries.google.com/complete/search?client=firefox&q=' + encodeURIComponent('best free ai tools for '))
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        if (Array.isArray(j?.[1])) j[1].slice(0, 5).forEach((q) => rawSignals.push({ source: 'Google Search Intent', topic: q, boost: 5 }));
-      })),
-    withTimeout(fetch('https://suggestqueries.google.com/complete/search?client=firefox&q=' + encodeURIComponent('how to automate freelance '))
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        if (Array.isArray(j?.[1])) j[1].slice(0, 4).forEach((q) => rawSignals.push({ source: 'Google Search Intent', topic: q, boost: 5 }));
       })),
     withTimeout(fetch('https://dev.to/api/articles?top=1&per_page=8', { headers: { 'User-Agent': 'KhanScaleBot/1.0' } })
       .then((r) => (r.ok ? r.json() : []))
@@ -829,39 +877,46 @@ async function fetchLiveTrendingTopics(posts) {
       })),
   ]);
 
-  const evergreenBackups = [
-    { source: 'High-Intent Search', topic: 'Best Free AI Invoice and Proposal Generators for Freelancers', boost: 3 },
-    { source: 'High-Intent Search', topic: 'How Small Agencies Automate Client Onboarding with Free Zapier Alternatives', boost: 3 },
-    { source: 'High-Intent Search', topic: 'Free AI Research Assistants Compared for Faster Fact-Checked Writing', boost: 3 },
-    { source: 'High-Intent Search', topic: 'Zero-Cost Email Newsletter Automation Stack for Solo Creators', boost: 3 },
-    { source: 'High-Intent Search', topic: 'How Students Use NotebookLM and Perplexity for Exam Prep Without Plagiarism', boost: 3 },
-  ];
+  const curatedList = [];
+  if (prefCat && CATEGORY_EVERGREEN_IDEAS[prefCat]) {
+    CATEGORY_EVERGREEN_IDEAS[prefCat].forEach((topic) => {
+      curatedList.push({ source: `Curated ${prefCat}`, topic, category: prefCat, boost: 7 });
+    });
+  }
+  for (const [catName, list] of Object.entries(CATEGORY_EVERGREEN_IDEAS)) {
+    if (catName === prefCat) continue;
+    list.slice(0, 1).forEach((topic) => {
+      curatedList.push({ source: 'High-Intent Search', topic, category: catName, boost: 3 });
+    });
+  }
 
-  const merged = [...rawSignals, ...evergreenBackups];
+  const merged = [...rawSignals, ...curatedList];
   const seen = new Set();
   const ranked = [];
 
   for (const item of merged) {
     const clean = String(item.topic || '').replace(/\s+/g, ' ').trim();
-    if (!clean || clean.length < 8) continue;
+    if (!clean || clean.length < 10) continue;
     const key = clean.toLowerCase();
     if (seen.has(key)) continue;
     if (hasTopicOverlapSsr(clean, posts)) continue;
     seen.add(key);
 
+    const cat = item.category || classifyTrendCategory(clean);
     let score = item.boost || 2;
-    if (/ai|automate|freelanc|free|tool|workflow|seo|business|guide|how to/i.test(clean)) score += 4;
-    if (clean.split(/\s+/).length >= 4) score += 2;
+    if (prefCat && cat.toLowerCase() === prefCat.toLowerCase()) score += 10;
+    if (/how to|guide|checklist|workflow|setup|compare|free|template|routine|zero-cost/i.test(clean)) score += 3;
+    if (clean.split(/\s+/).length >= 5) score += 2;
     ranked.push({
       source: item.source,
       topic: clean,
-      category: classifyTrendCategory(clean),
+      category: cat,
       score,
     });
   }
 
   ranked.sort((a, b) => b.score - a.score);
-  return ranked.slice(0, 10);
+  return ranked.slice(0, 12);
 }
 
 function expandQueryTermsForGrounding(text) {
@@ -1382,8 +1437,9 @@ export default {
       const authErr = checkCreatorAuth(request, env);
       if (authErr) return authErr;
       const posts = await loadStaticJson(env, url.origin, '/data/posts.json', []);
-      const trends = await fetchLiveTrendingTopics(posts);
-      return authJsonRes({ ok: true, trends });
+      const category = String(url.searchParams.get('category') || '').trim();
+      const trends = await fetchLiveTrendingTopics(posts, category);
+      return authJsonRes({ ok: true, category, trends });
     }
 
     if (url.pathname === '/api/creator/ping-seo' && request.method === 'POST') {
