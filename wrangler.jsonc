@@ -23,7 +23,9 @@
       "/robots.txt",
       "/ads.txt",
       "/rss.xml",
-      "/llms.txt"
+      "/llms.txt",
+      "/cloudflare-worker.js",
+      "/.assetsignore"
     ]
   },
   "kv_namespaces": [

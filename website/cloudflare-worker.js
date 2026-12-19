@@ -20,6 +20,18 @@ function jsonRes(data, status = 200, extraHeaders = {}) {
   });
 }
 
+function authJsonRes(data, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
+      'X-Robots-Tag': 'noindex, nofollow, noarchive',
+      ...extraHeaders,
+    },
+  });
+}
+
 function safeEqual(a, b) {
   const sa = String(a ?? '');
   const sb = String(b ?? '');
@@ -35,14 +47,176 @@ function safeEqual(a, b) {
 function checkCreatorAuth(request, env) {
   const expected = String(env.CREATOR_PIN || '').trim();
   if (!expected) {
-    return jsonRes({ error: 'Server security setup pending: add CREATOR_PIN in Cloudflare Worker Secrets.' }, 503);
+    return authJsonRes({ error: 'Server security setup pending: add CREATOR_PIN in Cloudflare Worker Secrets.' }, 503);
   }
   const provided = String(request.headers.get('X-Creator-Pin') || '').trim();
   if (!safeEqual(provided, expected)) {
-    return jsonRes({ error: 'Unauthorized: invalid Creator PIN.' }, 401);
+    return authJsonRes({ error: 'Unauthorized: invalid Creator PIN.' }, 401);
   }
   return null;
 }
+
+const CREATOR_CONSOLE_HTML = `
+  <div id="creator-cloud-status" class="side-card" style="margin-bottom:16px"></div>
+  <div id="analytics-kpis" class="kpi-grid"></div>
+  <div class="analytics-panels">
+    <div class="side-card">
+      <h3>Visitors by Country</h3>
+      <div id="countries-list" class="bar-list"></div>
+    </div>
+    <div class="side-card">
+      <h3>Top Cities &amp; Sources</h3>
+      <div id="cities-sources-list" class="bar-list"></div>
+    </div>
+  </div>
+  <div class="side-card" style="margin-top:16px">
+    <h3>Recent Visitor Activity</h3>
+    <div id="recent-visits-list" class="visits-table"></div>
+  </div>
+
+  <div class="side-card" style="margin-top:16px">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">
+      <div>
+        <h3 style="margin:0">Reader Comments, Messages &amp; Subscribers</h3>
+        <p class="muted" style="margin:4px 0 0;font-size:0.86rem">Every visitor comment, contact form inquiry, and email subscriber appears here.</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn-outline" id="btn-cr-refresh-inbox">Refresh Inbox</button>
+        <button type="button" class="btn-accent" id="btn-cr-autoreply-all">Auto-Reply Pending (Human Agent)</button>
+      </div>
+    </div>
+    <div id="cr-inbox-status" class="mini-note" style="margin-bottom:10px"></div>
+    <div class="analytics-panels">
+      <div class="side-card">
+        <h4>Reader Comments (<span id="cr-comments-count">0</span>)</h4>
+        <div id="cr-comments-list" class="visits-table"></div>
+      </div>
+      <div class="side-card">
+        <h4>Contact Messages (<span id="cr-messages-count">0</span>)</h4>
+        <div id="cr-messages-list" class="visits-table"></div>
+      </div>
+    </div>
+    <div class="side-card" style="margin-top:12px">
+      <h4>Newsletter Subscribers (<span id="cr-subs-count">0</span>)</h4>
+      <div id="cr-subscribers-list" class="cat-bar" style="margin:8px 0 0"></div>
+    </div>
+  </div>
+
+  <div class="side-card" style="margin-top:16px">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:8px">
+      <div>
+        <h3 style="margin:0">Quick Article Publisher &amp; Quality Review Gate</h3>
+        <p class="muted" style="margin:4px 0 0;font-size:0.86rem">Enter your AI key + GitHub Token below for this browser session. Every new article is <strong>auto-checked (0–85 automated + 15 human fact-check)</strong> before publishing live.</p>
+      </div>
+    </div>
+    <form id="creator-publish-form" class="stack-form">
+      <div class="contact-grid">
+        <div>
+          <label for="cr-ai-key">Free AI Key (Groq, Gemini, OpenRouter or Cerebras)</label>
+          <input id="cr-ai-key" type="password" autocomplete="off" placeholder="Enter key for drafting..." />
+        </div>
+        <div>
+          <label for="cr-gh-token">GitHub Personal Access Token</label>
+          <input id="cr-gh-token" type="password" autocomplete="off" placeholder="Enter token for publishing..." />
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2)">
+        <button type="button" class="btn-accent" id="btn-cr-oneclick-trend">1-Click Find Trend &amp; Check Draft</button>
+        <button type="button" class="btn-outline" id="btn-cr-scan-trends">Show Today's Live Trends</button>
+      </div>
+      <div id="cr-trend-chips" class="trend-chips-wrap"></div>
+
+      <label for="cr-topic">Article Topic (auto-filled by Trends above, or type your own)</label>
+      <input id="cr-topic" type="text" placeholder="e.g. Best Free AI Workflow Tools for Freelancers" />
+      <div class="contact-grid">
+        <div>
+          <label for="cr-category">Category</label>
+          <select id="cr-category" style="width:100%;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text)"></select>
+        </div>
+        <div>
+          <label for="cr-gh-repo">GitHub Repo (owner/repo)</label>
+          <input id="cr-gh-repo" type="text" placeholder="alikhan001411/Upwork" />
+        </div>
+      </div>
+      <div class="contact-grid">
+        <div>
+          <label for="cr-cover-theme">Article Cover Picture</label>
+          <select id="cr-cover-theme" style="width:100%;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text)">
+            <option value="auto">Auto-Match Unique Picture to Topic (Recommended)</option>
+            <option value="freelance-client">Freelancer &amp; Client Desk</option>
+            <option value="student-study">Student Study &amp; Research</option>
+            <option value="ecommerce-support">Online Store &amp; Support</option>
+            <option value="developer-workflow">Automation &amp; SaaS Workflow</option>
+            <option value="ai-security">AI Security &amp; Privacy</option>
+            <option value="online-business">Online Business &amp; SEO Growth</option>
+            <option value="productivity">Meetings, Notes &amp; Productivity</option>
+            <option value="tech-guides">Tech Hardware &amp; Software Guides</option>
+            <option value="ai-automation">General AI &amp; Neural Automation</option>
+          </select>
+        </div>
+        <div>
+          <label for="cr-image-url">Or Paste Custom Image URL (optional)</label>
+          <input id="cr-image-url" type="url" placeholder="https://... (overrides auto-match)" />
+        </div>
+      </div>
+      <label for="cr-manual-body">Manual Article Content (only needed if AI Key is blank)</label>
+      <textarea id="cr-manual-body" rows="4" placeholder="## Heading&#10;Write your guide here if drafting without an AI key..."></textarea>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button type="submit" class="btn-accent" id="btn-cr-publish">Generate Draft &amp; Run Quality Check</button>
+        <button type="button" class="btn-outline" id="btn-cr-lock">Lock Console</button>
+      </div>
+      <div id="cr-pub-status" class="mini-note"></div>
+    </form>
+
+    <div id="cr-draft-review" class="draft-review-card hidden" aria-live="polite">
+      <div class="draft-review-header">
+        <div>
+          <h4 style="margin:0">Review &amp; Edit Draft Before Publishing</h4>
+          <p class="muted" style="margin:2px 0 0;font-size:0.82rem">Automated checks cover up to <strong>85 pts</strong> (structure, math, dates, duplicates, sources). Human fact-check covers the final <strong>15 pts</strong> — formatting alone never scores 100/100.</p>
+        </div>
+        <span id="qc-score-badge" class="qc-score-badge warn">Auto: -- / 85 · Human: 0 / 15</span>
+      </div>
+      <ul id="qc-checks-list" class="qc-checks-list"></ul>
+      <div class="human-verify-box">
+        <strong>Requires Human Fact-Check (+15 pts total)</strong>
+        <label class="hv-check"><input type="checkbox" id="hv-tools" /> <span>I verified tool free-tier limits, pricing, dates, and UI steps against official sites.</span></label>
+        <label class="hv-check"><input type="checkbox" id="hv-claims" /> <span>I verified statistics/claims (no invented numbers, guaranteed rankings, or AdSense guarantees).</span></label>
+        <label class="hv-check"><input type="checkbox" id="hv-image" /> <span>I read the full draft for clarity and confirmed the cover image fits this topic.</span></label>
+      </div>
+      <div id="qc-links-status" class="mini-note" style="margin-bottom:10px"></div>
+      <div class="stack-form">
+        <label for="cr-rev-title">Article Title</label>
+        <input id="cr-rev-title" type="text" />
+        <label for="cr-rev-meta">Meta Description <span id="cr-rev-meta-count" class="muted" style="font-weight:500"></span></label>
+        <input id="cr-rev-meta" type="text" />
+        <label for="cr-rev-summary">Short Summary</label>
+        <textarea id="cr-rev-summary" rows="2"></textarea>
+        <label for="cr-rev-body">Article Content (Markdown — editable)</label>
+        <textarea id="cr-rev-body" rows="12" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.82rem"></textarea>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:4px">
+          <button type="button" class="btn-accent" id="btn-cr-approve-publish">Approve &amp; Publish Live</button>
+          <button type="button" class="btn-outline" id="btn-cr-recheck">Re-Check Quality Score</button>
+          <button type="button" class="btn-outline" id="btn-cr-check-links">Check External Links</button>
+          <button type="button" class="btn-outline" id="btn-cr-discard-draft">Discard Draft</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="side-card" style="margin-top:16px">
+    <h3 style="margin-bottom:6px">Search Engine Indexing &amp; Subscriber Digest</h3>
+    <p class="muted" style="font-size:0.86rem;margin:0 0 12px">Notify Bing/DuckDuckGo/Yandex instantly when you publish, copy your Sitemap for Google Search Console, or generate this week's subscriber newsletter.</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <button type="button" class="btn-accent" id="btn-cr-ping-seo">Ping Search Engines (IndexNow)</button>
+      <button type="button" class="btn-outline" id="btn-cr-copy-sitemap">Copy Sitemap URL</button>
+      <a class="btn-outline" style="text-decoration:none" href="https://search.google.com/search-console" target="_blank" rel="noopener">Open Google Search Console &rarr;</a>
+      <a class="btn-outline" style="text-decoration:none" href="https://www.bing.com/webmasters" target="_blank" rel="noopener">Open Bing Webmasters &rarr;</a>
+      <button type="button" class="btn-outline" id="btn-cr-prepare-digest">Prepare Subscriber Newsletter</button>
+    </div>
+    <div id="cr-seo-status" class="mini-note" style="margin-top:8px"></div>
+    <textarea id="cr-digest-output" class="hidden" rows="6" style="margin-top:10px" readonly></textarea>
+  </div>
+`;
 
 async function kvGetJson(env, key, fallback) {
   if (env.SITE_KV) {
@@ -956,7 +1130,13 @@ async function generateStrictHumanReply(env, origin, { kind, postSlug, postTitle
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (request.method === 'OPTIONS') return jsonRes({ ok: true });
+    if (url.pathname === '/cloudflare-worker.js' || url.pathname === '/.assetsignore') {
+      return new Response('Not Found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
+    }
+    if (request.method === 'OPTIONS') {
+      const isPrivate = url.pathname.startsWith('/api/creator/') || url.pathname === '/analytics' || url.pathname === '/reply';
+      return isPrivate ? new Response(null, { status: 204 }) : jsonRes({ ok: true });
+    }
 
     if (url.pathname === '/api/public/status' && request.method === 'GET') {
       return jsonRes({
@@ -1132,10 +1312,19 @@ export default {
     if (url.pathname === '/api/creator/verify' && request.method === 'POST') {
       const authErr = checkCreatorAuth(request, env);
       if (authErr) return authErr;
-      return jsonRes({
+      return authJsonRes({
         ok: true,
         hasKv: Boolean(env.SITE_KV),
         hasAiKey: Boolean((env.GROQ_API_KEY || '').trim() || (env.GEMINI_API_KEY || '').trim()),
+      });
+    }
+
+    if (url.pathname === '/api/creator/console-ui' && request.method === 'GET') {
+      const authErr = checkCreatorAuth(request, env);
+      if (authErr) return authErr;
+      return authJsonRes({
+        ok: true,
+        html: CREATOR_CONSOLE_HTML,
       });
     }
 
@@ -1144,7 +1333,7 @@ export default {
       if (authErr) return authErr;
       const analytics = await kvGetJson(env, 'analytics', { totalViews: 0, uniqueVisitors: 0, countries: {}, cities: {}, sources: {}, pageViews: {}, recentVisits: [] });
       const inbox = await kvGetJson(env, 'inbox', { comments: [], messages: [], subscribers: [] });
-      return jsonRes({
+      return authJsonRes({
         analytics,
         inbox,
         hasKv: Boolean(env.SITE_KV),
@@ -1165,14 +1354,14 @@ export default {
         if (target) target.aiReply = String(body.aiReply || '').trim();
       }
       const persisted = await kvPutJson(env, 'inbox', inbox);
-      return jsonRes({ ok: true, inbox, persisted });
+      return authJsonRes({ ok: true, inbox, persisted });
     }
 
     if (url.pathname === '/analytics' && request.method === 'GET') {
       const authErr = checkCreatorAuth(request, env);
       if (authErr) return authErr;
       const analytics = await kvGetJson(env, 'analytics', { totalViews: 0, uniqueVisitors: 0, countries: {}, cities: {}, sources: {}, pageViews: {}, recentVisits: [] });
-      return jsonRes(analytics);
+      return authJsonRes(analytics);
     }
 
     if (url.pathname === '/reply' && request.method === 'POST') {
@@ -1186,7 +1375,7 @@ export default {
         authorName: body.authorName,
         userText: body.prompt || body.text || '',
       });
-      return jsonRes({ reply });
+      return authJsonRes({ reply });
     }
 
     if (url.pathname === '/api/creator/trends' && request.method === 'GET') {
@@ -1194,7 +1383,7 @@ export default {
       if (authErr) return authErr;
       const posts = await loadStaticJson(env, url.origin, '/data/posts.json', []);
       const trends = await fetchLiveTrendingTopics(posts);
-      return jsonRes({ ok: true, trends });
+      return authJsonRes({ ok: true, trends });
     }
 
     if (url.pathname === '/api/creator/ping-seo' && request.method === 'POST') {
@@ -1203,11 +1392,21 @@ export default {
       const siteCfg = await loadStaticJson(env, url.origin, '/data/site-config.json', {});
       const posts = await loadStaticJson(env, url.origin, '/data/posts.json', []);
       const baseUrl = (siteCfg.domainUrl || url.origin).replace(/\/+$/, '');
+      const allowedOrigin = new URL(baseUrl).origin;
       const host = new URL(baseUrl).hostname;
       const body = await request.json().catch(() => ({}));
+      const defaultUrls = [`${baseUrl}/`, `${baseUrl}/tools`, ...posts.slice(0, 20).map((p) => `${baseUrl}/post/${encodeURIComponent(p.slug)}`)];
       const urlList = Array.isArray(body.urls) && body.urls.length
-        ? body.urls
-        : [`${baseUrl}/`, `${baseUrl}/tools`, ...posts.slice(0, 20).map((p) => `${baseUrl}/post/${encodeURIComponent(p.slug)}`)];
+        ? body.urls.map((u) => {
+            try {
+              const parsed = new URL(String(u));
+              return (parsed.origin === allowedOrigin && (parsed.protocol === 'https:' || parsed.protocol === 'http:')) ? parsed.toString() : null;
+            } catch {
+              return null;
+            }
+          }).filter(Boolean).slice(0, 50)
+        : defaultUrls;
+      if (!urlList.length) return authJsonRes({ error: 'No valid same-origin URLs provided.' }, 400);
 
       let indexNowStatus = 0;
       try {
@@ -1223,7 +1422,7 @@ export default {
         });
         indexNowStatus = res.status;
       } catch { /* ignore */ }
-      return jsonRes({ ok: indexNowStatus >= 200 && indexNowStatus < 300, indexNowStatus, submittedCount: urlList.length });
+      return authJsonRes({ ok: indexNowStatus >= 200 && indexNowStatus < 300, indexNowStatus, submittedCount: urlList.length });
     }
 
     if (url.pathname === `/${INDEXNOW_KEY}.txt` && request.method === 'GET') {

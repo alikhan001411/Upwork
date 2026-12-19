@@ -1487,17 +1487,35 @@ function showView(name) {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
+let creatorSessionPin = '';
+let creatorConsoleUnlocked = false;
+
+function lockCreatorConsole() {
+  creatorSessionPin = '';
+  creatorConsoleUnlocked = false;
+  pendingDraft = null;
+  try {
+    sessionStorage.removeItem('ks_creator_unlocked');
+    sessionStorage.removeItem('ks_creator_pin_session');
+  } catch { /* ignore */ }
+  const lockCard = document.getElementById('creator-lock-card');
+  const unlockedArea = document.getElementById('creator-unlocked-area');
+  if (unlockedArea) {
+    unlockedArea.innerHTML = '';
+    unlockedArea.classList.add('hidden');
+  }
+  if (lockCard) lockCard.classList.remove('hidden');
+}
+
 function updateCreatorLockUi() {
   const lockCard = document.getElementById('creator-lock-card');
   const unlockedArea = document.getElementById('creator-unlocked-area');
   if (!lockCard || !unlockedArea) return;
-  const isUnlocked = sessionStorage.getItem('ks_creator_unlocked') === '1';
+  const hasInjectedUi = Boolean(unlockedArea.innerHTML.trim());
+  const isUnlocked = creatorConsoleUnlocked && Boolean(creatorSessionPin) && hasInjectedUi;
   lockCard.classList.toggle('hidden', isUnlocked);
   unlockedArea.classList.toggle('hidden', !isUnlocked);
-  if (isUnlocked) {
-    hydrateCreatorPublisherForm();
-    loadCreatorDataAndRender();
-  }
+  if (!isUnlocked && hasInjectedUi) unlockedArea.innerHTML = '';
 }
 
 window.navigateTo = (route, options = {}) => {
@@ -1829,10 +1847,12 @@ function hydrateCreatorPublisherForm() {
   }
   try {
     const saved = JSON.parse(localStorage.getItem('ks_creator_pub_cfg') || '{}');
-    const setV = (id, v) => { const el = document.getElementById(id); if (el && v) el.value = v; };
-    setV('cr-ai-key', saved.aiKey);
-    setV('cr-gh-repo', saved.ghRepo || 'alikhan001411/Upwork');
-    setV('cr-gh-token', saved.ghToken);
+    const repoEl = document.getElementById('cr-gh-repo');
+    if (repoEl) repoEl.value = saved.ghRepo || 'alikhan001411/Upwork';
+    // Strip any legacy saved secrets from browser storage so keys remain session-memory only.
+    if (saved.aiKey || saved.ghToken) {
+      localStorage.setItem('ks_creator_pub_cfg', JSON.stringify({ ghRepo: saved.ghRepo || 'alikhan001411/Upwork' }));
+    }
   } catch { /* ignore */ }
 }
 
@@ -2043,32 +2063,17 @@ async function pushGithubFileDirect(ownerRepo, token, path, textContent, msg) {
 }
 
 function getCreatorAuthHeaders(extra = {}) {
-  const pin = sessionStorage.getItem('ks_creator_pin_session') || '';
-  return { ...extra, ...(pin ? { 'X-Creator-Pin': pin } : {}) };
+  return { ...extra, ...(creatorSessionPin ? { 'X-Creator-Pin': creatorSessionPin } : {}) };
 }
 
 document.getElementById('btn-cr-unlock')?.addEventListener('click', async () => {
   const inputEl = document.getElementById('cr-unlock-input');
   const statusEl = document.getElementById('cr-unlock-status');
   const btn = document.getElementById('btn-cr-unlock');
+  const unlockedArea = document.getElementById('creator-unlocked-area');
   const pinInput = inputEl.value.trim();
   if (!pinInput || pinInput.length < 4) {
     if (statusEl) statusEl.textContent = 'Enter at least a 4-character Creator PIN.';
-    return;
-  }
-
-  if (isLocalServer) {
-    const savedPin = localStorage.getItem('ks_creator_pin_v1');
-    if (!savedPin) localStorage.setItem('ks_creator_pin_v1', pinInput);
-    else if (savedPin !== pinInput) {
-      if (statusEl) statusEl.textContent = 'Incorrect local Creator PIN.';
-      return;
-    }
-    sessionStorage.setItem('ks_creator_pin_session', pinInput);
-    sessionStorage.setItem('ks_creator_unlocked', '1');
-    inputEl.value = '';
-    if (statusEl) statusEl.textContent = '';
-    updateCreatorLockUi();
     return;
   }
 
@@ -2079,29 +2084,42 @@ document.getElementById('btn-cr-unlock')?.addEventListener('click', async () => 
       method: 'POST',
       headers: { 'X-Creator-Pin': pinInput },
     });
-    if (r.ok) {
-      sessionStorage.setItem('ks_creator_pin_session', pinInput);
-      sessionStorage.setItem('ks_creator_unlocked', '1');
-      inputEl.value = '';
-      if (statusEl) statusEl.textContent = '';
-      updateCreatorLockUi();
-    } else {
+    if (!r.ok) {
       const j = await r.json().catch(() => ({}));
       if (statusEl) statusEl.textContent = j.error || (r.status === 503
         ? 'Add a CREATOR_PIN secret in Cloudflare Worker -> Settings -> Variables & Secrets to unlock private data.'
         : 'Incorrect Creator PIN (must match CREATOR_PIN in Cloudflare).');
+      return;
     }
+
+    const uiRes = await fetch('/api/creator/console-ui', {
+      method: 'GET',
+      headers: { 'X-Creator-Pin': pinInput },
+    });
+    if (!uiRes.ok) {
+      if (statusEl) statusEl.textContent = 'Could not load Creator Console interface from server.';
+      return;
+    }
+    const uiData = await uiRes.json().catch(() => ({}));
+    if (!uiData.html || !unlockedArea) {
+      if (statusEl) statusEl.textContent = 'Creator Console interface was unavailable.';
+      return;
+    }
+
+    creatorSessionPin = pinInput;
+    creatorConsoleUnlocked = true;
+    inputEl.value = '';
+    if (statusEl) statusEl.textContent = '';
+    unlockedArea.innerHTML = uiData.html;
+    bindCreatorConsoleEvents();
+    updateCreatorLockUi();
+    hydrateCreatorPublisherForm();
+    loadCreatorDataAndRender();
   } catch {
     if (statusEl) statusEl.textContent = 'Could not reach server verification. Check connection and try again.';
   } finally {
     if (btn) btn.disabled = false;
   }
-});
-
-document.getElementById('btn-cr-lock')?.addEventListener('click', () => {
-  sessionStorage.removeItem('ks_creator_unlocked');
-  sessionStorage.removeItem('ks_creator_pin_session');
-  updateCreatorLockUi();
 });
 
 async function fetchLiveTrendsForCreator() {
@@ -2442,7 +2460,9 @@ async function runGenerateDraftPipeline({ forcedTopic = '', forcedCategory = '' 
   const coverTheme = (document.getElementById('cr-cover-theme')?.value || 'auto').trim();
   const manualBody = document.getElementById('cr-manual-body').value.trim();
 
-  localStorage.setItem('ks_creator_pub_cfg', JSON.stringify({ aiKey, ghRepo, ghToken }));
+  try {
+    localStorage.setItem('ks_creator_pub_cfg', JSON.stringify({ ghRepo }));
+  } catch { /* ignore */ }
 
   if (!aiKey && (!topic || !manualBody)) {
     statusEl.textContent = 'Enter your Free AI Key once above (Groq / Gemini / OpenRouter), or fill in manual topic + content.';
@@ -2568,152 +2588,161 @@ async function publishApprovedPendingDraft() {
   }
 }
 
-document.getElementById('creator-publish-form')?.addEventListener('submit', async (ev) => {
-  ev.preventDefault();
-  await runGenerateDraftPipeline();
-});
-
-document.getElementById('cr-rev-meta')?.addEventListener('input', updateMetaCounterUi);
-
-document.getElementById('btn-cr-recheck')?.addEventListener('click', () => {
-  const draft = syncPendingDraftFromInputs();
-  if (!draft) return;
-  renderDraftReviewPanel(draft);
-  const { autoScore, maxAuto, blocked } = runArticleQualityCheck(draft, posts);
-  const human = computeHumanVerifyScore();
-  const statusEl = document.getElementById('cr-pub-status');
-  if (statusEl) {
-    statusEl.textContent = blocked
-      ? `Blocked (${autoScore}/${maxAuto}): fix red items before publishing.`
-      : `Re-checked! Auto: ${autoScore}/${maxAuto} · Human: ${human}/15 (${autoScore + human}/100).`;
-  }
-});
-
-['hv-tools', 'hv-claims', 'hv-image'].forEach((id) => {
-  document.getElementById(id)?.addEventListener('change', () => {
-    if (!pendingDraft) return;
-    const draft = syncPendingDraftFromInputs();
-    if (draft) renderDraftReviewPanel(draft);
+function bindCreatorConsoleEvents() {
+  document.getElementById('btn-cr-lock')?.addEventListener('click', () => {
+    lockCreatorConsole();
   });
-});
 
-document.getElementById('btn-cr-check-links')?.addEventListener('click', async () => {
-  const draft = syncPendingDraftFromInputs();
-  const out = document.getElementById('qc-links-status');
-  if (!draft || !out) return;
-  const urls = [...new Set([
-    ...[...draft.bodyMarkdown.matchAll(/\[[^\]]+\]\((https?:\/\/[^\s)]+)\)/g)].map((m) => m[1]),
-    ...[...draft.bodyMarkdown.matchAll(/\[tool:[^\]|]+\|[^\]|]+\|[^\]|]+\|\s*(https?:\/\/[^\]\s]+)\s*\]/gi)].map((m) => m[1]),
-  ])];
-  if (!urls.length) {
-    out.textContent = 'No external links found in this draft.';
-    return;
-  }
-  const insecure = urls.filter((u) => !/^https:\/\//i.test(u));
-  const invalid = urls.filter((u) => { try { new URL(u); return false; } catch { return true; } });
-  out.textContent = `Checking ${urls.length} external link(s)...`;
-  let corsNote = 0;
-  let reachOk = 0;
-  for (const u of urls.slice(0, 8)) {
-    try {
-      await fetch(u, { method: 'HEAD', mode: 'no-cors' });
-      reachOk++;
-    } catch {
-      corsNote++;
+  document.getElementById('creator-publish-form')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    await runGenerateDraftPipeline();
+  });
+
+  document.getElementById('cr-rev-meta')?.addEventListener('input', updateMetaCounterUi);
+
+  document.getElementById('btn-cr-recheck')?.addEventListener('click', () => {
+    const draft = syncPendingDraftFromInputs();
+    if (!draft) return;
+    renderDraftReviewPanel(draft);
+    const { autoScore, maxAuto, blocked } = runArticleQualityCheck(draft, posts);
+    const human = computeHumanVerifyScore();
+    const statusEl = document.getElementById('cr-pub-status');
+    if (statusEl) {
+      statusEl.textContent = blocked
+        ? `Blocked (${autoScore}/${maxAuto}): fix red items before publishing.`
+        : `Re-checked! Auto: ${autoScore}/${maxAuto} · Human: ${human}/15 (${autoScore + human}/100).`;
     }
-  }
-  const warns = [];
-  if (insecure.length) warns.push(`${insecure.length} non-HTTPS link(s)`);
-  if (invalid.length) warns.push(`${invalid.length} malformed URL(s)`);
-  if (corsNote) warns.push(`${corsNote} could not be reached from browser`);
-  out.textContent = warns.length
-    ? `Link check flagged: ${warns.join(', ')}. Tap any questionable link manually before publishing.`
-    : `Checked ${urls.length} valid HTTPS URL(s) (${reachOk} responded via browser probe). Browser CORS limits status codes—spot-check key pages manually.`;
-});
+  });
 
-document.getElementById('btn-cr-approve-publish')?.addEventListener('click', async () => {
-  await publishApprovedPendingDraft();
-});
-
-document.getElementById('btn-cr-discard-draft')?.addEventListener('click', () => {
-  pendingDraft = null;
-  resetHumanVerifyBoxes();
-  document.getElementById('cr-draft-review')?.classList.add('hidden');
-  const statusEl = document.getElementById('cr-pub-status');
-  if (statusEl) statusEl.textContent = 'Draft discarded. Pick a new topic anytime.';
-});
-
-document.getElementById('btn-cr-scan-trends')?.addEventListener('click', async () => {
-  const chipsHost = document.getElementById('cr-trend-chips');
-  const statusEl = document.getElementById('cr-pub-status');
-  if (chipsHost) chipsHost.innerHTML = '<span class="muted">Scanning Google Trends, Search Intent, Reddit &amp; Dev.to...</span>';
-  const trends = await fetchLiveTrendsForCreator();
-  if (chipsHost) {
-    chipsHost.innerHTML = trends.map((t) => `
-      <button type="button" class="trend-chip" data-topic="${escapeHtml(t.topic)}" data-cat="${escapeHtml(t.category)}">
-        <small>${escapeHtml(t.source)}</small>${escapeHtml(t.topic)}
-      </button>
-    `).join('');
-    chipsHost.querySelectorAll('.trend-chip').forEach((chip) => {
-      chip.addEventListener('click', () => {
-        document.getElementById('cr-topic').value = chip.dataset.topic || '';
-        const catSel = document.getElementById('cr-category');
-        if (catSel && chip.dataset.cat) catSel.value = chip.dataset.cat;
-        if (statusEl) statusEl.textContent = `Selected trending topic (${chip.dataset.cat}). Tap "Generate Draft & Run Quality Check"!`;
-      });
+  ['hv-tools', 'hv-claims', 'hv-image'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('change', () => {
+      if (!pendingDraft) return;
+      const draft = syncPendingDraftFromInputs();
+      if (draft) renderDraftReviewPanel(draft);
     });
-  }
-});
+  });
 
-document.getElementById('btn-cr-oneclick-trend')?.addEventListener('click', async () => {
-  const statusEl = document.getElementById('cr-pub-status');
-  const aiKey = document.getElementById('cr-ai-key').value.trim();
-  if (!aiKey) {
-    if (statusEl) statusEl.textContent = 'First paste your Free AI Key above once (Groq / Gemini / OpenRouter).';
-    return;
-  }
-  if (statusEl) statusEl.textContent = 'Finding today\'s #1 un-published rising trend across Google & Tech feeds...';
-  const trends = await fetchLiveTrendsForCreator();
-  const pick = trends.find((t) => !hasTopicOverlap(t.topic, posts)) || trends[0];
-  document.getElementById('cr-topic').value = pick.topic;
-  const catSel = document.getElementById('cr-category');
-  if (catSel && pick.category) catSel.value = pick.category;
-  await runGenerateDraftPipeline({ forcedTopic: pick.topic, forcedCategory: pick.category });
-});
+  document.getElementById('btn-cr-check-links')?.addEventListener('click', async () => {
+    const draft = syncPendingDraftFromInputs();
+    const out = document.getElementById('qc-links-status');
+    if (!draft || !out) return;
+    const urls = [...new Set([
+      ...[...draft.bodyMarkdown.matchAll(/\[[^\]]+\]\((https?:\/\/[^\s)]+)\)/g)].map((m) => m[1]),
+      ...[...draft.bodyMarkdown.matchAll(/\[tool:[^\]|]+\|[^\]|]+\|[^\]|]+\|\s*(https?:\/\/[^\]\s]+)\s*\]/gi)].map((m) => m[1]),
+    ])];
+    if (!urls.length) {
+      out.textContent = 'No external links found in this draft.';
+      return;
+    }
+    const insecure = urls.filter((u) => !/^https:\/\//i.test(u));
+    const invalid = urls.filter((u) => { try { new URL(u); return false; } catch { return true; } });
+    out.textContent = `Checking ${urls.length} external link(s)...`;
+    let corsNote = 0;
+    let reachOk = 0;
+    for (const u of urls.slice(0, 8)) {
+      try {
+        await fetch(u, { method: 'HEAD', mode: 'no-cors' });
+        reachOk++;
+      } catch {
+        corsNote++;
+      }
+    }
+    const warns = [];
+    if (insecure.length) warns.push(`${insecure.length} non-HTTPS link(s)`);
+    if (invalid.length) warns.push(`${invalid.length} malformed URL(s)`);
+    if (corsNote) warns.push(`${corsNote} could not be reached from browser`);
+    out.textContent = warns.length
+      ? `Link check flagged: ${warns.join(', ')}. Tap any questionable link manually before publishing.`
+      : `Checked ${urls.length} valid HTTPS URL(s) (${reachOk} responded via browser probe). Browser CORS limits status codes—spot-check key pages manually.`;
+  });
 
-document.getElementById('btn-cr-ping-seo')?.addEventListener('click', async () => {
-  const el = document.getElementById('cr-seo-status');
-  if (el) el.textContent = 'Notifying search engines via IndexNow...';
-  const res = await pingSearchEnginesNow();
-  if (!el) return;
-  el.textContent = res?.ok
-    ? `Success! Submitted ${res.submittedCount} URLs to IndexNow (Bing / DuckDuckGo / Yandex HTTP ${res.indexNowStatus}).`
-    : 'IndexNow ping sent from Edge Worker (also verify once in Google Search Console using the button right next to this).';
-});
+  document.getElementById('btn-cr-approve-publish')?.addEventListener('click', async () => {
+    await publishApprovedPendingDraft();
+  });
 
-document.getElementById('btn-cr-copy-sitemap')?.addEventListener('click', async () => {
-  const el = document.getElementById('cr-seo-status');
-  const baseUrl = (siteConfig.domainUrl || window.location.origin).replace(/\/+$/, '');
-  const smUrl = `${baseUrl}/sitemap.xml`;
-  try {
-    await navigator.clipboard.writeText(smUrl);
-    if (el) el.textContent = `Copied: ${smUrl}`;
-  } catch {
-    if (el) el.textContent = `Your Sitemap URL: ${smUrl}`;
-  }
-});
+  document.getElementById('btn-cr-discard-draft')?.addEventListener('click', () => {
+    pendingDraft = null;
+    resetHumanVerifyBoxes();
+    document.getElementById('cr-draft-review')?.classList.add('hidden');
+    const statusEl = document.getElementById('cr-pub-status');
+    if (statusEl) statusEl.textContent = 'Draft discarded. Pick a new topic anytime.';
+  });
 
-document.getElementById('btn-cr-prepare-digest')?.addEventListener('click', () => {
-  const out = document.getElementById('cr-digest-output');
-  const el = document.getElementById('cr-seo-status');
-  if (!out) return;
-  const baseUrl = (siteConfig.domainUrl || window.location.origin).replace(/\/+$/, '');
-  const subs = (inbox.subscribers || []).map((s) => (typeof s === 'string' ? s : s.email)).filter(Boolean);
-  const top3 = posts.slice(0, 3).map((p, idx) => `${idx + 1}. ${p.title}\n   Read: ${baseUrl}/post/${p.slug}`).join('\n\n');
-  out.value = `BCC Recipients (${subs.length}): ${subs.join(', ') || '(No subscribers yet)'}\nSubject: This Week on ${siteConfig.siteName || 'KhanScale Pulse'} — New Practical Guides\n\nHi there,\n\nHere are our latest step-by-step guides published this week:\n\n${top3}\n\nTry our Free Freelancer AI Time Calculator: ${baseUrl}/tools\n\n— ${siteConfig.siteName || 'KhanScale Pulse'} Desk (${siteConfig.contactEmail || 'aliirehman74@gmail.com'})`;
-  out.classList.remove('hidden');
-  if (el) el.textContent = `Prepared weekly newsletter digest for ${subs.length} subscriber(s). Copy from the box below!`;
-});
+  document.getElementById('btn-cr-scan-trends')?.addEventListener('click', async () => {
+    const chipsHost = document.getElementById('cr-trend-chips');
+    const statusEl = document.getElementById('cr-pub-status');
+    if (chipsHost) chipsHost.innerHTML = '<span class="muted">Scanning Google Trends, Search Intent, Reddit &amp; Dev.to...</span>';
+    const trends = await fetchLiveTrendsForCreator();
+    if (chipsHost) {
+      chipsHost.innerHTML = trends.map((t) => `
+        <button type="button" class="trend-chip" data-topic="${escapeHtml(t.topic)}" data-cat="${escapeHtml(t.category)}">
+          <small>${escapeHtml(t.source)}</small>${escapeHtml(t.topic)}
+        </button>
+      `).join('');
+      chipsHost.querySelectorAll('.trend-chip').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          document.getElementById('cr-topic').value = chip.dataset.topic || '';
+          const catSel = document.getElementById('cr-category');
+          if (catSel && chip.dataset.cat) catSel.value = chip.dataset.cat;
+          if (statusEl) statusEl.textContent = `Selected trending topic (${chip.dataset.cat}). Tap "Generate Draft & Run Quality Check"!`;
+        });
+      });
+    }
+  });
+
+  document.getElementById('btn-cr-oneclick-trend')?.addEventListener('click', async () => {
+    const statusEl = document.getElementById('cr-pub-status');
+    const aiKey = document.getElementById('cr-ai-key').value.trim();
+    if (!aiKey) {
+      if (statusEl) statusEl.textContent = 'First paste your Free AI Key above once (Groq / Gemini / OpenRouter).';
+      return;
+    }
+    if (statusEl) statusEl.textContent = 'Finding today\'s #1 un-published rising trend across Google & Tech feeds...';
+    const trends = await fetchLiveTrendsForCreator();
+    const pick = trends.find((t) => !hasTopicOverlap(t.topic, posts)) || trends[0];
+    document.getElementById('cr-topic').value = pick.topic;
+    const catSel = document.getElementById('cr-category');
+    if (catSel && pick.category) catSel.value = pick.category;
+    await runGenerateDraftPipeline({ forcedTopic: pick.topic, forcedCategory: pick.category });
+  });
+
+  document.getElementById('btn-cr-ping-seo')?.addEventListener('click', async () => {
+    const el = document.getElementById('cr-seo-status');
+    if (el) el.textContent = 'Notifying search engines via IndexNow...';
+    const res = await pingSearchEnginesNow();
+    if (!el) return;
+    el.textContent = res?.ok
+      ? `Success! Submitted ${res.submittedCount} URLs to IndexNow (Bing / DuckDuckGo / Yandex HTTP ${res.indexNowStatus}).`
+      : 'IndexNow ping sent from Edge Worker (also verify once in Google Search Console using the button right next to this).';
+  });
+
+  document.getElementById('btn-cr-copy-sitemap')?.addEventListener('click', async () => {
+    const el = document.getElementById('cr-seo-status');
+    const baseUrl = (siteConfig.domainUrl || window.location.origin).replace(/\/+$/, '');
+    const smUrl = `${baseUrl}/sitemap.xml`;
+    try {
+      await navigator.clipboard.writeText(smUrl);
+      if (el) el.textContent = `Copied: ${smUrl}`;
+    } catch {
+      if (el) el.textContent = `Your Sitemap URL: ${smUrl}`;
+    }
+  });
+
+  document.getElementById('btn-cr-prepare-digest')?.addEventListener('click', () => {
+    const out = document.getElementById('cr-digest-output');
+    const el = document.getElementById('cr-seo-status');
+    if (!out) return;
+    const baseUrl = (siteConfig.domainUrl || window.location.origin).replace(/\/+$/, '');
+    const subs = (inbox.subscribers || []).map((s) => (typeof s === 'string' ? s : s.email)).filter(Boolean);
+    const top3 = posts.slice(0, 3).map((p, idx) => `${idx + 1}. ${p.title}\n   Read: ${baseUrl}/post/${p.slug}`).join('\n\n');
+    out.value = `BCC Recipients (${subs.length}): ${subs.join(', ') || '(No subscribers yet)'}\nSubject: This Week on ${siteConfig.siteName || 'KhanScale Pulse'} — New Practical Guides\n\nHi there,\n\nHere are our latest step-by-step guides published this week:\n\n${top3}\n\nTry our Free Freelancer AI Time Calculator: ${baseUrl}/tools\n\n— ${siteConfig.siteName || 'KhanScale Pulse'} Desk (${siteConfig.contactEmail || 'aliirehman74@gmail.com'})`;
+    out.classList.remove('hidden');
+    if (el) el.textContent = `Prepared weekly newsletter digest for ${subs.length} subscriber(s). Copy from the box below!`;
+  });
+
+  document.getElementById('btn-cr-refresh-inbox')?.addEventListener('click', loadCreatorDataAndRender);
+  document.getElementById('btn-cr-autoreply-all')?.addEventListener('click', handleCreatorAutoReplyAll);
+}
 
 function renderCreatorInbox(cloudStatus = null) {
   const statusCard = document.getElementById('creator-cloud-status');
@@ -2851,9 +2880,7 @@ async function loadCreatorDataAndRender() {
     try {
       const r = await fetch('/api/creator/data', { headers: getCreatorAuthHeaders() });
       if (r.status === 401 || r.status === 503) {
-        sessionStorage.removeItem('ks_creator_unlocked');
-        sessionStorage.removeItem('ks_creator_pin_session');
-        updateCreatorLockUi();
+        lockCreatorConsole();
         return;
       }
       if (r.ok) {
@@ -2884,9 +2911,7 @@ async function loadCreatorDataAndRender() {
   renderCreatorInbox(cloudStatus);
 }
 
-document.getElementById('btn-cr-refresh-inbox')?.addEventListener('click', loadCreatorDataAndRender);
-
-document.getElementById('btn-cr-autoreply-all')?.addEventListener('click', async () => {
+async function handleCreatorAutoReplyAll() {
   const statusEl = document.getElementById('cr-inbox-status');
   const btn = document.getElementById('btn-cr-autoreply-all');
   if (btn) btn.disabled = true;
@@ -2933,7 +2958,7 @@ document.getElementById('btn-cr-autoreply-all')?.addEventListener('click', async
   } finally {
     if (btn) btn.disabled = false;
   }
-});
+}
 
 function handleHashRoute() {
   const h = (window.location.hash || '').toLowerCase();
