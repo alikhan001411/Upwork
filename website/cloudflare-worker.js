@@ -582,7 +582,7 @@ async function renderSeoHtmlResponse(env, url, routeInfo) {
     status,
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': 'public, max-age=120',
+      'Cache-Control': 'public, max-age=60, must-revalidate',
     },
   });
 }

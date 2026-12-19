@@ -138,12 +138,12 @@
       <section id="comments-section" class="comments-box"></section>
     </section>
 
-    <!-- CREATOR-ONLY DASHBOARD (Hidden from public navigation — open /#creator) -->
-    <section id="view-analytics" class="page-view">
+    <!-- CREATOR-ONLY DASHBOARD (Not linked in public navigation — open /#creator) -->
+    <section id="view-analytics" class="page-view" data-nosnippet>
       <div class="page-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
         <div>
           <h1>Creator Console &amp; Private Analytics</h1>
-          <p class="muted">Hidden from public visitors. View visitor traffic &amp; publish articles directly to GitHub.</p>
+          <p class="muted">Not linked in public navigation. Private analytics, inbox data, subscribers, and server actions require a valid <code>CREATOR_PIN</code> verified server-side.</p>
         </div>
         <button class="btn-outline" onclick="navigateTo('home')">&larr; Public Site</button>
       </div>
