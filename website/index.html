@@ -207,8 +207,8 @@
         <div class="side-card" style="margin-top:16px">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:8px">
             <div>
-              <h3 style="margin:0">Quick Article Publisher &amp; 1-Click Live Trends</h3>
-              <p class="muted" style="margin:4px 0 0;font-size:0.86rem">Save your AI key + GitHub Token once below, then tap <strong>1-Click Trending Auto-Publish</strong> anytime — no manual Google searching needed.</p>
+              <h3 style="margin:0">Quick Article Publisher &amp; Quality Review Gate</h3>
+              <p class="muted" style="margin:4px 0 0;font-size:0.86rem">Save your AI key + GitHub Token once below. Every new article is now <strong>auto-checked (0–100 score)</strong> for math, 2026 dates, duplicates, links, and AdSense quality so you can review &amp; edit before publishing live.</p>
             </div>
           </div>
           <form id="creator-publish-form" class="stack-form">
@@ -223,7 +223,7 @@
               </div>
             </div>
             <div style="display:flex;gap:10px;flex-wrap:wrap;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2)">
-              <button type="button" class="btn-accent" id="btn-cr-oneclick-trend">1-Click Find Today's Trend &amp; Publish Live</button>
+              <button type="button" class="btn-accent" id="btn-cr-oneclick-trend">1-Click Find Trend &amp; Check Draft</button>
               <button type="button" class="btn-outline" id="btn-cr-scan-trends">Show Today's Live Trends</button>
             </div>
             <div id="cr-trend-chips" class="trend-chips-wrap"></div>
@@ -262,13 +262,39 @@
               </div>
             </div>
             <label>Manual Article Content (only needed if AI Key is blank)</label>
-            <textarea id="cr-manual-body" rows="4" placeholder="## Heading&#10;Write your guide here if publishing without an AI key..."></textarea>
+            <textarea id="cr-manual-body" rows="4" placeholder="## Heading&#10;Write your guide here if drafting without an AI key..."></textarea>
             <div style="display:flex;gap:10px;flex-wrap:wrap">
-              <button type="submit" class="btn-accent" id="btn-cr-publish">Generate &amp; Publish Topic Live</button>
+              <button type="submit" class="btn-accent" id="btn-cr-publish">Generate Draft &amp; Run Quality Check</button>
               <button type="button" class="btn-outline" id="btn-cr-lock">Lock Console</button>
             </div>
             <div id="cr-pub-status" class="mini-note"></div>
           </form>
+
+          <div id="cr-draft-review" class="draft-review-card hidden" aria-live="polite">
+            <div class="draft-review-header">
+              <div>
+                <h4 style="margin:0">Review &amp; Edit Draft Before Publishing</h4>
+                <p class="muted" style="margin:2px 0 0;font-size:0.82rem">Verify numbers, tool steps, and dates below. Aim for <strong>80+</strong> before tapping Approve &amp; Publish Live.</p>
+              </div>
+              <span id="qc-score-badge" class="qc-score-badge warn">Score: -- / 100</span>
+            </div>
+            <ul id="qc-checks-list" class="qc-checks-list"></ul>
+            <div class="stack-form">
+              <label for="cr-rev-title">Article Title</label>
+              <input id="cr-rev-title" type="text" />
+              <label for="cr-rev-meta">Meta Description <span id="cr-rev-meta-count" class="muted" style="font-weight:500"></span></label>
+              <input id="cr-rev-meta" type="text" />
+              <label for="cr-rev-summary">Short Summary</label>
+              <textarea id="cr-rev-summary" rows="2"></textarea>
+              <label for="cr-rev-body">Article Content (Markdown — editable)</label>
+              <textarea id="cr-rev-body" rows="12" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.82rem"></textarea>
+              <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:4px">
+                <button type="button" class="btn-accent" id="btn-cr-approve-publish">Approve &amp; Publish Live</button>
+                <button type="button" class="btn-outline" id="btn-cr-recheck">Re-Check Quality Score</button>
+                <button type="button" class="btn-outline" id="btn-cr-discard-draft">Discard Draft</button>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div class="side-card" style="margin-top:16px">

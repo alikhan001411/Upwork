@@ -165,6 +165,10 @@ function buildArticleBlueprintFigure(post, toc = []) {
     `;
   }).join('');
 
+  const stepListHtml = nodes.map((label, i) =>
+    `<li><span class="bp-num">0${i + 1}</span><span class="bp-label">${escapeHtml(label)}</span></li>`
+  ).join('');
+
   return `
     <figure class="article-blueprint-figure">
       <svg viewBox="0 0 800 185" role="img" aria-label="Visual workflow blueprint for ${escapeHtml(post?.title || 'article')}">
@@ -175,7 +179,8 @@ function buildArticleBlueprintFigure(post, toc = []) {
         <line x1="18" y1="52" x2="782" y2="52" stroke="#334155" stroke-width="1"/>
         ${boxes}
       </svg>
-      <figcaption>Auto-Generated Visual Guide Map &bull; ${escapeHtml(post?.title || 'Workflow Overview')}</figcaption>
+      <ol class="blueprint-steps" aria-label="Workflow steps summary">${stepListHtml}</ol>
+      <figcaption>Visual Guide Map &bull; ${escapeHtml(post?.title || 'Workflow Overview')}</figcaption>
     </figure>
   `;
 }
@@ -1975,16 +1980,19 @@ async function generateArticleFromBrowser(rawKey, topic, category) {
     `Topic: ${targetTopic}`,
     existingTitles ? `STRICT ANTI-DUPLICATE RULE: We already published these topics, so take a completely fresh angle and NEVER repeat their phrasing or outline:\n${existingTitles}` : '',
     existingLinks ? `Naturally weave 1 relevant internal markdown link to one of these existing guides:\n${existingLinks}` : '',
-    'Editorial quality & E-E-A-T rules:',
-    '- NEVER start with generic AI clichés like "In today\'s fast-paced world", "In today\'s digital landscape", "delve into", "game-changer", "revolutionize", "unlock the power", or "In conclusion". Open with a concrete, specific problem or observation.',
-    '- Include a realistic concrete walkthrough example with exact time/cost numbers or free-tier limits (e.g., exact monthly caps).',
+    'Editorial quality, factual accuracy & E-E-A-T rules:',
+    '- Current year is 2026 (December 2026). NEVER use outdated years like 2022, 2023, or 2024 in keywords, examples, dates, or tables.',
+    '- STRICT MATH VERIFICATION: Double-check EVERY number before writing. If the title promises X hours/minutes saved weekly or monthly, every step in the walkthrough MUST sum to that exact total (weekly × 4 = monthly). Verify all call/limit math (e.g., 3 × 30 min × 4 = 360 min/month). Never contradict your own title or table.',
+    '- STRICT TOOL ACCURACY: Only cite real, verified tools and official domains (e.g. notion.so, zapier.com, make.com, notebooklm.google.com, perplexity.ai, otter.ai, calendly.com, trello.com, cloudflare.com). NEVER invent non-existent Chrome extensions (e.g., Make.com is a cloud web automation platform, NOT a Chrome extension; Trello for Gmail is a Google Workspace add-on). Remind readers to check official pricing pages since free-tier caps change.',
+    '- NEVER use generic AI clichés like "In today\'s fast-paced world", "In today\'s digital landscape", "delve into", "game-changer", "revolutionize", "unlock the power", or "In conclusion". Open with a concrete, specific problem.',
+    '- Include a realistic concrete walkthrough example with exact time/cost numbers and honest free-tier limits.',
     '- Include a dedicated "## Real Limitations & Who Should Skip This" section showing honest pros, cons, and edge cases.',
-    '- Only cite real, verified tools and their actual official domains (e.g. notion.so, zapier.com, make.com, notebooklm.google.com, perplexity.ai, otter.ai, calendly.com, trello.com, cloudflare.com) — NEVER invent fake tool names or fake URLs.',
+    '- Internal links MUST use the actual article title as link text (e.g. [Guide Title](/post/slug)), NEVER a raw /post/... path as visible link text.',
     'Formatting rules for bodyMarkdown:',
     '- Use clear ## headings, ### subheadings, and a numbered step-by-step action list.',
-    '- Include ONE workflow diagram block line formatted exactly as: [workflow: Step 1 -> Step 2 -> Step 3 -> Step 4]',
-    '- Include TWO visual tool showcase lines formatted exactly as: [tool: Tool Name | Free Tier | 1-sentence what it solves | https://official-site.com]',
-    '- Include ONE clean Markdown comparison table (| Column | Column | Column |) with concrete numbers.',
+    '- Include ONE workflow diagram block line with EXACTLY 4 short stages (2-4 words each): [workflow: Stage One -> Stage Two -> Stage Three -> Stage Four]',
+    '- Include AT LEAST TWO visual tool showcase lines formatted exactly as: [tool: Tool Name | Free Plan | 1-sentence what it solves | https://official-site.com]',
+    '- Include ONE clean Markdown comparison table (| Column | Column | Column |) with concrete verified numbers.',
     'Return ONLY valid JSON with keys:',
     '- title (fresh, specific, non-clickbait)',
     '- slug',
@@ -2155,7 +2163,211 @@ async function pingSearchEnginesNow(newPostSlug = '') {
   return null;
 }
 
-async function runPublishArticlePipeline({ forcedTopic = '', forcedCategory = '' } = {}) {
+let pendingDraft = null;
+
+function runArticleQualityCheck(draft, existingPosts = []) {
+  const title = String(draft?.title || '').trim();
+  const meta = String(draft?.metaDescription || '').trim();
+  const body = String(draft?.bodyMarkdown || '').trim();
+  const keywordsStr = Array.isArray(draft?.keywords) ? draft.keywords.join(' ') : '';
+  const faqs = Array.isArray(draft?.faqs) ? draft.faqs : [];
+  const combinedText = `${title}\n${meta}\n${keywordsStr}\n${body}`;
+  const words = body.split(/\s+/).filter(Boolean).length;
+  const checks = [];
+  let score = 0;
+
+  // 1. Word count (14 pts)
+  if (words >= 850) {
+    score += 14;
+    checks.push({ label: 'Article Depth', status: 'pass', detail: `${words} words (strong AdSense depth).` });
+  } else if (words >= 550) {
+    score += 8;
+    checks.push({ label: 'Article Depth', status: 'warn', detail: `${words} words (aim for 850+ words for best depth).` });
+  } else {
+    checks.push({ label: 'Article Depth', status: 'fail', detail: `Only ${words} words — too thin for AdSense.` });
+  }
+
+  // 2. Duplicate / topic overlap (12 pts)
+  const overlap = hasTopicOverlap(title, existingPosts);
+  if (!overlap && title.length > 0) {
+    score += 12;
+    checks.push({ label: 'Topic Uniqueness', status: 'pass', detail: 'No duplicate overlap with existing guides.' });
+  } else {
+    checks.push({ label: 'Topic Uniqueness', status: 'fail', detail: 'Title overlaps an existing article on your site.' });
+  }
+
+  // 3. Outdated years check (10 pts)
+  const oldYears = [...new Set(combinedText.match(/\b20(?:19|20|21|22|23|24)\b/g) || [])];
+  if (!oldYears.length) {
+    score += 10;
+    checks.push({ label: '2026 Date Check', status: 'pass', detail: 'No outdated 2019–2024 dates or keywords found.' });
+  } else {
+    checks.push({ label: '2026 Date Check', status: 'fail', detail: `Found outdated year(s): ${oldYears.join(', ')}. Update to 2026.` });
+  }
+
+  // 4. Math & claim sanity check (12 pts)
+  const mathIssues = [];
+  const mulMatches = [...body.matchAll(/(\d+)\s*[×x*]\s*(\d+)\s*=\s*(\d+)/g)];
+  for (const m of mulMatches) {
+    const a = Number(m[1]), b = Number(m[2]), c = Number(m[3]);
+    if (a * b !== c) mathIssues.push(`${a}×${b}≠${c}`);
+  }
+  const addMatches = [...body.matchAll(/(\d+(?:\s*\+\s*\d+){2,})\s*=\s*(\d+)/g)];
+  for (const m of addMatches) {
+    const sum = m[1].split('+').reduce((acc, n) => acc + Number(n.trim()), 0);
+    if (sum !== Number(m[2])) mathIssues.push(`${m[1].replace(/\s+/g, '')}≠${m[2]}`);
+  }
+  const titleHrMatch = title.match(/(\d+(?:\.\d+)?)\s*(?:hours?|hrs?)\b/i);
+  const titleSaysWeekly = /\b(weekly|per week|a week|each week)\b/i.test(title);
+  const bodyMinWeeklyMatch = body.match(/(\d{1,3})\s*(?:minutes?|mins?)\s*(?:\/|per\s+)?week\b/i);
+  if (titleHrMatch && titleSaysWeekly && bodyMinWeeklyMatch) {
+    const claimedMins = Number(titleHrMatch[1]) * 60;
+    const bodyMins = Number(bodyMinWeeklyMatch[1]);
+    if (bodyMins > 0 && claimedMins > bodyMins * 1.5) {
+      mathIssues.push(`Title claims ${titleHrMatch[1]}h/week (${claimedMins}m) vs walkthrough ${bodyMins}m/week`);
+    }
+  }
+  if (!mathIssues.length) {
+    score += 12;
+    checks.push({ label: 'Math & Claims', status: 'pass', detail: 'No arithmetic or weekly-claim mismatches detected.' });
+  } else {
+    checks.push({ label: 'Math & Claims', status: 'fail', detail: mathIssues.slice(0, 2).join('; ') });
+  }
+
+  // 5. Workflow blueprint (8 pts)
+  const wfMatch = body.match(/\[workflow:\s*([^\]]+)\]/i);
+  const wfSteps = wfMatch ? wfMatch[1].split(/\s*(?:->|→)\s*/).map((s) => s.trim()).filter(Boolean) : [];
+  if (wfSteps.length >= 3 && wfSteps.length <= 5) {
+    score += 8;
+    checks.push({ label: 'Visual Guide Map', status: 'pass', detail: `${wfSteps.length} clean stages ready for SVG + HTML list.` });
+  } else if (wfSteps.length > 0) {
+    score += 4;
+    checks.push({ label: 'Visual Guide Map', status: 'warn', detail: `Has ${wfSteps.length} stages (best: 3–4 short stages).` });
+  } else {
+    checks.push({ label: 'Visual Guide Map', status: 'fail', detail: 'Missing [workflow: A -> B -> C -> D] line.' });
+  }
+
+  // 6. Comparison table (7 pts)
+  if (/\|[\s:-]+\|/.test(body)) {
+    score += 7;
+    checks.push({ label: 'Comparison Table', status: 'pass', detail: 'Markdown comparison table detected.' });
+  } else {
+    checks.push({ label: 'Comparison Table', status: 'warn', detail: 'Add a | Tool | Limit | Note | table.' });
+  }
+
+  // 7. Verified tool cards (8 pts)
+  const toolMatches = [...body.matchAll(/\[tool:[^\]|]+\|[^\]|]+\|[^\]|]+\|\s*(https:\/\/[^\]\s]+)\s*\]/gi)];
+  if (toolMatches.length >= 2) {
+    score += 8;
+    checks.push({ label: 'Official Tool Links', status: 'pass', detail: `${toolMatches.length} verified HTTPS tool cards.` });
+  } else if (toolMatches.length === 1) {
+    score += 4;
+    checks.push({ label: 'Official Tool Links', status: 'warn', detail: 'Only 1 [tool: ...] card (recommended: 2+).' });
+  } else {
+    checks.push({ label: 'Official Tool Links', status: 'warn', detail: 'Missing [tool: Name | Tier | Benefit | https://...] lines.' });
+  }
+
+  // 8. Real limitations section (7 pts)
+  if (/limitation|who should skip|pros\s*\*?\*?\s*[\s\S]{0,400}cons/i.test(body)) {
+    score += 7;
+    checks.push({ label: 'Honest Limitations', status: 'pass', detail: 'Includes pros, cons, or who-should-skip guidance.' });
+  } else {
+    checks.push({ label: 'Honest Limitations', status: 'warn', detail: 'Add a "Real Limitations & Who Should Skip" section.' });
+  }
+
+  // 9. FAQs (6 pts)
+  if (faqs.length >= 3) {
+    score += 6;
+    checks.push({ label: 'FAQ Section', status: 'pass', detail: `${faqs.length} reader FAQs included.` });
+  } else if (faqs.length > 0) {
+    score += 3;
+    checks.push({ label: 'FAQ Section', status: 'warn', detail: `Only ${faqs.length} FAQ(s) (recommended: 3–4).` });
+  } else {
+    checks.push({ label: 'FAQ Section', status: 'warn', detail: 'No structured FAQs attached.' });
+  }
+
+  // 10. SEO title & meta length (6 pts)
+  const titleOk = title.length >= 35 && title.length <= 88;
+  const metaOk = meta.length >= 120 && meta.length <= 165;
+  if (titleOk && metaOk) {
+    score += 6;
+    checks.push({ label: 'SEO Meta & Title', status: 'pass', detail: `Title ${title.length} chars, meta ${meta.length} chars.` });
+  } else {
+    score += 3;
+    checks.push({ label: 'SEO Meta & Title', status: 'warn', detail: `Title ${title.length}c (35–88), meta ${meta.length}c (120–165).` });
+  }
+
+  // 11. Internal link hygiene (5 pts)
+  const internalLinks = [...body.matchAll(/\[([^\]]+)\]\((\/post\/[^\s)]+)\)/g)];
+  const hasRawSlugLabel = internalLinks.some((m) => m[1].trim().startsWith('/post/'));
+  if (internalLinks.length >= 1 && !hasRawSlugLabel) {
+    score += 5;
+    checks.push({ label: 'Internal Linking', status: 'pass', detail: `${internalLinks.length} clean internal link(s).` });
+  } else if (hasRawSlugLabel) {
+    score += 2;
+    checks.push({ label: 'Internal Linking', status: 'warn', detail: 'Replace raw /post/... link text with the actual guide title.' });
+  } else {
+    checks.push({ label: 'Internal Linking', status: 'warn', detail: 'Add 1 internal link to a related guide.' });
+  }
+
+  // 12. Human tone / AI clichés (5 pts)
+  const cliches = ["in today's fast-paced", "in today's digital landscape", "delve into", "game-changer", "unlock the power", "in conclusion"];
+  const hitCliches = cliches.filter((c) => body.toLowerCase().includes(c));
+  if (!hitCliches.length) {
+    score += 5;
+    checks.push({ label: 'Human Editorial Tone', status: 'pass', detail: 'No generic AI cliché phrases found.' });
+  } else {
+    checks.push({ label: 'Human Editorial Tone', status: 'warn', detail: `Remove cliché: "${hitCliches[0]}".` });
+  }
+
+  return { score: Math.min(100, Math.max(0, score)), checks };
+}
+
+function updateMetaCounterUi() {
+  const metaEl = document.getElementById('cr-rev-meta');
+  const cntEl = document.getElementById('cr-rev-meta-count');
+  if (!metaEl || !cntEl) return;
+  const len = metaEl.value.trim().length;
+  cntEl.textContent = `(${len} chars · ideal 120–165)`;
+}
+
+function renderDraftReviewPanel(draft) {
+  const card = document.getElementById('cr-draft-review');
+  const badge = document.getElementById('qc-score-badge');
+  const list = document.getElementById('qc-checks-list');
+  if (!card || !badge || !list || !draft) return;
+
+  const { score, checks } = runArticleQualityCheck(draft, posts);
+  badge.className = 'qc-score-badge ' + (score >= 80 ? 'good' : score >= 60 ? 'warn' : 'bad');
+  const label = score >= 80 ? 'Ready to Publish' : score >= 60 ? 'Review Flags First' : 'Needs Edits';
+  badge.textContent = `Score: ${score} / 100 · ${label}`;
+
+  list.innerHTML = checks.map((c) => {
+    const icon = c.status === 'pass' ? '✓' : c.status === 'warn' ? '!' : '✗';
+    return `<li class="${c.status}"><strong>${icon} ${escapeHtml(c.label)}</strong><span>${escapeHtml(c.detail)}</span></li>`;
+  }).join('');
+
+  document.getElementById('cr-rev-title').value = draft.title || '';
+  document.getElementById('cr-rev-meta').value = draft.metaDescription || '';
+  document.getElementById('cr-rev-summary').value = draft.summary || '';
+  document.getElementById('cr-rev-body').value = draft.bodyMarkdown || '';
+  updateMetaCounterUi();
+  card.classList.remove('hidden');
+  card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function syncPendingDraftFromInputs() {
+  if (!pendingDraft) return null;
+  pendingDraft.title = document.getElementById('cr-rev-title').value.trim();
+  pendingDraft.metaDescription = document.getElementById('cr-rev-meta').value.trim();
+  pendingDraft.summary = document.getElementById('cr-rev-summary').value.trim();
+  pendingDraft.bodyMarkdown = document.getElementById('cr-rev-body').value.trim();
+  const wc = pendingDraft.bodyMarkdown.split(/\s+/).filter(Boolean).length;
+  pendingDraft.readMinutes = Math.max(3, Math.round(wc / 180));
+  return pendingDraft;
+}
+
+async function runGenerateDraftPipeline({ forcedTopic = '', forcedCategory = '' } = {}) {
   const statusEl = document.getElementById('cr-pub-status');
   const btn = document.getElementById('btn-cr-publish');
   const oneClickBtn = document.getElementById('btn-cr-oneclick-trend');
@@ -2171,22 +2383,18 @@ async function runPublishArticlePipeline({ forcedTopic = '', forcedCategory = ''
   localStorage.setItem('ks_creator_pub_cfg', JSON.stringify({ aiKey, ghRepo, ghToken }));
 
   if (!aiKey && (!topic || !manualBody)) {
-    statusEl.textContent = 'Enter your Free AI Key once above (Groq / Gemini / OpenRouter), then tap 1-Click Publish!';
+    statusEl.textContent = 'Enter your Free AI Key once above (Groq / Gemini / OpenRouter), or fill in manual topic + content.';
     return;
   }
   if (topic && hasTopicOverlap(topic, posts)) {
     statusEl.textContent = 'Similar topic is already published on your site! Pick a fresh unique topic to protect AdSense quality.';
     return;
   }
-  if (!isLocalServer && (!ghRepo.includes('/') || !ghToken)) {
-    statusEl.textContent = 'Enter GitHub Repo (owner/repo) and GitHub Token once above so it can publish live.';
-    return;
-  }
 
   if (btn) btn.disabled = true;
   if (oneClickBtn) oneClickBtn.disabled = true;
   try {
-    statusEl.textContent = aiKey ? `Writing original deep guide for "${topic || 'Trending Topic'}"...` : 'Preparing article...';
+    statusEl.textContent = aiKey ? `Drafting & fact-checking guide for "${topic || 'Trending Topic'}"...` : 'Running quality check on your draft...';
     const art = aiKey
       ? await generateArticleFromBrowser(aiKey, topic, category)
       : {
@@ -2195,14 +2403,10 @@ async function runPublishArticlePipeline({ forcedTopic = '', forcedCategory = ''
           metaDescription: manualBody.replace(/[#*\n]+/g, ' ').trim().slice(0, 150),
           summary: manualBody.replace(/[#*\n]+/g, ' ').trim().slice(0, 180),
           readMinutes: Math.max(3, Math.round(manualBody.split(/\s+/).length / 180)),
-          keywords: [category.toLowerCase(), 'guide', 'workflow'],
+          keywords: [category.toLowerCase(), 'guide', 'workflow', '2026'],
           faqs: [],
           bodyMarkdown: manualBody,
         };
-
-    if (hasTopicOverlap(art.title || '', posts)) {
-      throw new Error(`Generated title "${art.title}" overlaps an existing guide on your site. Try a more specific topic angle.`);
-    }
 
     const slug = (art.slug || art.title || 'guide').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-' + Date.now().toString(36).slice(-4);
     const chosenCover = imageUrl || pickUniqueCoverPathForNewPost({
@@ -2213,7 +2417,8 @@ async function runPublishArticlePipeline({ forcedTopic = '', forcedCategory = ''
       summary: art.summary || '',
       coverTheme: art.coverTheme || (coverTheme !== 'auto' ? coverTheme : ''),
     }, coverTheme);
-    const newPost = {
+
+    pendingDraft = {
       id: 'post_' + Date.now().toString(36),
       slug,
       title: art.title || topic,
@@ -2231,6 +2436,45 @@ async function runPublishArticlePipeline({ forcedTopic = '', forcedCategory = ''
       faqs: Array.isArray(art.faqs) ? art.faqs : [],
     };
 
+    renderDraftReviewPanel(pendingDraft);
+    const qc = runArticleQualityCheck(pendingDraft, posts);
+    statusEl.textContent = `Draft ready! Quality Score: ${qc.score}/100. Review the checklist below, edit anything flagged, then tap "Approve & Publish Live".`;
+  } catch (e) {
+    statusEl.textContent = 'Error: ' + (e.message || 'Draft generation failed');
+  } finally {
+    if (btn) btn.disabled = false;
+    if (oneClickBtn) oneClickBtn.disabled = false;
+  }
+}
+
+async function publishApprovedPendingDraft() {
+  const statusEl = document.getElementById('cr-pub-status');
+  const approveBtn = document.getElementById('btn-cr-approve-publish');
+  const draft = syncPendingDraftFromInputs();
+  if (!draft) {
+    statusEl.textContent = 'No draft ready yet. Generate a draft first.';
+    return;
+  }
+  const ghRepo = document.getElementById('cr-gh-repo').value.trim();
+  const ghToken = document.getElementById('cr-gh-token').value.trim();
+  if (!isLocalServer && (!ghRepo.includes('/') || !ghToken)) {
+    statusEl.textContent = 'Enter GitHub Repo (owner/repo) and GitHub Token above so it can publish live.';
+    return;
+  }
+  if (!draft.title || draft.bodyMarkdown.split(/\s+/).filter(Boolean).length < 300) {
+    statusEl.textContent = 'Draft title is blank or body is under 300 words. Add more helpful content before publishing.';
+    return;
+  }
+  if (hasTopicOverlap(draft.title, posts)) {
+    statusEl.textContent = `Title "${draft.title}" overlaps an existing guide. Edit the title to make it unique before publishing.`;
+    return;
+  }
+
+  const qc = runArticleQualityCheck(draft, posts);
+  renderDraftReviewPanel(draft);
+  if (approveBtn) approveBtn.disabled = true;
+  try {
+    const newPost = { ...draft, publishedAt: new Date().toISOString() };
     posts.unshift(newPost);
     const baseUrl = (siteConfig.domainUrl || window.location.origin).replace(/\/+$/, '');
     const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url>\n    <loc>${baseUrl}/</loc>\n    <priority>1.0</priority>\n  </url>\n  <url>\n    <loc>${baseUrl}/tools</loc>\n    <priority>0.8</priority>\n  </url>\n  <url>\n    <loc>${baseUrl}/about</loc>\n    <priority>0.5</priority>\n  </url>\n  <url>\n    <loc>${baseUrl}/contact</loc>\n    <priority>0.5</priority>\n  </url>\n${posts.map((p) => `  <url>\n    <loc>${baseUrl}/post/${encodeURIComponent(p.slug)}</loc>\n    <lastmod>${String(p.publishedAt || new Date().toISOString()).slice(0, 10)}</lastmod>\n    <priority>0.8</priority>\n  </url>`).join('\n')}\n</urlset>\n`;
@@ -2240,29 +2484,53 @@ async function runPublishArticlePipeline({ forcedTopic = '', forcedCategory = ''
       await saveSiteFile('sitemap.xml', sitemapXml);
     }
     if (ghRepo.includes('/') && ghToken) {
-      statusEl.textContent = 'Pushing article & sitemap.xml live to GitHub (Cloudflare will auto-deploy)...';
-      await pushGithubFileDirect(ghRepo, ghToken, 'website/data/posts.json', JSON.stringify(posts, null, 2), `feat: publish article "${newPost.title}"`);
+      statusEl.textContent = `Publishing "${newPost.title}" (Score ${qc.score}/100) to GitHub...`;
+      await pushGithubFileDirect(ghRepo, ghToken, 'website/data/posts.json', JSON.stringify(posts, null, 2), `feat: publish reviewed article "${newPost.title}"`);
       await pushGithubFileDirect(ghRepo, ghToken, 'website/sitemap.xml', sitemapXml, 'chore: update sitemap.xml');
       await pingSearchEnginesNow(newPost.slug);
     }
 
+    pendingDraft = null;
+    document.getElementById('cr-draft-review')?.classList.add('hidden');
     renderHomeFeed();
     document.getElementById('cr-topic').value = '';
     if (document.getElementById('cr-image-url')) document.getElementById('cr-image-url').value = '';
     if (document.getElementById('cr-cover-theme')) document.getElementById('cr-cover-theme').value = 'auto';
     document.getElementById('cr-manual-body').value = '';
-    statusEl.textContent = `Published "${newPost.title}" + notified search engines! Live on Cloudflare in ~20 seconds.`;
+    statusEl.textContent = `Published "${newPost.title}" (Quality Score ${qc.score}/100) + notified search engines! Live on Cloudflare in ~20 seconds.`;
   } catch (e) {
+    posts = posts.filter((p) => p.id !== draft.id);
     statusEl.textContent = 'Error: ' + (e.message || 'Publish failed');
   } finally {
-    if (btn) btn.disabled = false;
-    if (oneClickBtn) oneClickBtn.disabled = false;
+    if (approveBtn) approveBtn.disabled = false;
   }
 }
 
 document.getElementById('creator-publish-form')?.addEventListener('submit', async (ev) => {
   ev.preventDefault();
-  await runPublishArticlePipeline();
+  await runGenerateDraftPipeline();
+});
+
+document.getElementById('cr-rev-meta')?.addEventListener('input', updateMetaCounterUi);
+
+document.getElementById('btn-cr-recheck')?.addEventListener('click', () => {
+  const draft = syncPendingDraftFromInputs();
+  if (!draft) return;
+  renderDraftReviewPanel(draft);
+  const { score } = runArticleQualityCheck(draft, posts);
+  const statusEl = document.getElementById('cr-pub-status');
+  if (statusEl) statusEl.textContent = `Re-checked draft! Updated Quality Score: ${score}/100.`;
+});
+
+document.getElementById('btn-cr-approve-publish')?.addEventListener('click', async () => {
+  await publishApprovedPendingDraft();
+});
+
+document.getElementById('btn-cr-discard-draft')?.addEventListener('click', () => {
+  pendingDraft = null;
+  document.getElementById('cr-draft-review')?.classList.add('hidden');
+  const statusEl = document.getElementById('cr-pub-status');
+  if (statusEl) statusEl.textContent = 'Draft discarded. Pick a new topic anytime.';
 });
 
 document.getElementById('btn-cr-scan-trends')?.addEventListener('click', async () => {
@@ -2281,7 +2549,7 @@ document.getElementById('btn-cr-scan-trends')?.addEventListener('click', async (
         document.getElementById('cr-topic').value = chip.dataset.topic || '';
         const catSel = document.getElementById('cr-category');
         if (catSel && chip.dataset.cat) catSel.value = chip.dataset.cat;
-        if (statusEl) statusEl.textContent = `Selected trending topic (${chip.dataset.cat}). Tap "Generate & Publish Topic Live"!`;
+        if (statusEl) statusEl.textContent = `Selected trending topic (${chip.dataset.cat}). Tap "Generate Draft & Run Quality Check"!`;
       });
     });
   }
@@ -2290,14 +2558,8 @@ document.getElementById('btn-cr-scan-trends')?.addEventListener('click', async (
 document.getElementById('btn-cr-oneclick-trend')?.addEventListener('click', async () => {
   const statusEl = document.getElementById('cr-pub-status');
   const aiKey = document.getElementById('cr-ai-key').value.trim();
-  const ghRepo = document.getElementById('cr-gh-repo').value.trim();
-  const ghToken = document.getElementById('cr-gh-token').value.trim();
   if (!aiKey) {
     if (statusEl) statusEl.textContent = 'First paste your Free AI Key above once (Groq / Gemini / OpenRouter).';
-    return;
-  }
-  if (!isLocalServer && (!ghRepo.includes('/') || !ghToken)) {
-    if (statusEl) statusEl.textContent = 'First paste your GitHub Token above once so it can auto-publish.';
     return;
   }
   if (statusEl) statusEl.textContent = 'Finding today\'s #1 un-published rising trend across Google & Tech feeds...';
@@ -2306,7 +2568,7 @@ document.getElementById('btn-cr-oneclick-trend')?.addEventListener('click', asyn
   document.getElementById('cr-topic').value = pick.topic;
   const catSel = document.getElementById('cr-category');
   if (catSel && pick.category) catSel.value = pick.category;
-  await runPublishArticlePipeline({ forcedTopic: pick.topic, forcedCategory: pick.category });
+  await runGenerateDraftPipeline({ forcedTopic: pick.topic, forcedCategory: pick.category });
 });
 
 document.getElementById('btn-cr-ping-seo')?.addEventListener('click', async () => {

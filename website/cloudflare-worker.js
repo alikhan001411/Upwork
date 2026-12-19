@@ -187,6 +187,10 @@ function buildArticleBlueprintFigureSsr(post, toc = []) {
     `;
   }).join('');
 
+  const stepListHtml = nodes.map((label, i) =>
+    `<li><span class="bp-num">0${i + 1}</span><span class="bp-label">${escapeHtml(label)}</span></li>`
+  ).join('');
+
   return `
     <figure class="article-blueprint-figure">
       <svg viewBox="0 0 800 185" role="img" aria-label="Visual workflow blueprint for ${escapeHtml(post?.title || 'article')}">
@@ -197,7 +201,8 @@ function buildArticleBlueprintFigureSsr(post, toc = []) {
         <line x1="18" y1="52" x2="782" y2="52" stroke="#334155" stroke-width="1"/>
         ${boxes}
       </svg>
-      <figcaption>Auto-Generated Visual Guide Map &bull; ${escapeHtml(post?.title || 'Workflow Overview')}</figcaption>
+      <ol class="blueprint-steps" aria-label="Workflow steps summary">${stepListHtml}</ol>
+      <figcaption>Visual Guide Map &bull; ${escapeHtml(post?.title || 'Workflow Overview')}</figcaption>
     </figure>
   `;
 }
