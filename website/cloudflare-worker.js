@@ -142,7 +142,7 @@ const CREATOR_CONSOLE_HTML = `
         <div>
           <label for="cr-cover-theme">Article Cover Picture</label>
           <select id="cr-cover-theme" style="width:100%;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text)">
-            <option value="auto">Auto-Match Unique Picture to Topic (Recommended — 15 Covers)</option>
+            <option value="auto">Auto-Match Realistic Photo to Title (Recommended — 15 Photos)</option>
             <option value="inbox-email">Email Inbox, Labels &amp; Filters</option>
             <option value="calendar-focus">Weekly Planning &amp; Deep Focus</option>
             <option value="freelance-invoice">Freelance Proposals &amp; Invoicing</option>

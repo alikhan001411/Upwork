@@ -167,9 +167,11 @@ function pickUniqueCoverPathForNewPost(postDraft, requestedTheme = 'auto', exist
   if (requestedTheme && requestedTheme !== 'auto' && COVER_THEMES[requestedTheme]) {
     return `${prefix}assets/${COVER_THEMES[requestedTheme]}`;
   }
-  const preferredId = (postDraft?.coverTheme && COVER_THEMES[postDraft.coverTheme])
-    ? postDraft.coverTheme
-    : getCoverThemeId(postDraft);
+  const titleMatchId = getCoverThemeId({ ...postDraft, coverTheme: '' });
+  const aiSuggestedId = (postDraft?.coverTheme && COVER_THEMES[postDraft.coverTheme]) ? postDraft.coverTheme : '';
+  const preferredId = aiSuggestedId && ['ai-automation', 'tech-guides', 'online-business'].includes(aiSuggestedId)
+    ? titleMatchId
+    : (titleMatchId || aiSuggestedId);
 
   // Count usage across ALL existing posts so covers never duplicate unnecessarily
   const allPosts = Array.isArray(existingPostsOverride) ? existingPostsOverride : (posts || []);
@@ -182,10 +184,13 @@ function pickUniqueCoverPathForNewPost(postDraft, requestedTheme = 'auto', exist
     if (!lastUsedIndex.has(file)) lastUsedIndex.set(file, idx);
   });
 
-  const preferredFile = COVER_THEMES[preferredId];
-  if (preferredFile && !usageCounts.has(preferredFile)) {
-    return `${prefix}assets/${preferredFile}`;
+  // 1) Try strongest title-matched cover, then AI suggestion if unused
+  const candidateIds = Array.from(new Set([preferredId, titleMatchId, aiSuggestedId].filter((id) => id && COVER_THEMES[id])));
+  for (const id of candidateIds) {
+    const f = COVER_THEMES[id];
+    if (f && !usageCounts.has(f)) return `${prefix}assets/${f}`;
   }
+  const preferredFile = COVER_THEMES[preferredId];
 
   // Try unused covers closely related to the article's category first
   const relatedIds = getCategoryCoverFallbacks(postDraft?.category);
@@ -2092,7 +2097,7 @@ async function generateArticleFromBrowser(rawKey, topic, category) {
     'Return ONLY valid JSON with keys:',
     '- title (fresh, specific, non-clickbait)',
     '- slug',
-    '- suggestedCoverTheme (pick the closest ONE from: ai-security, student-study, freelance-client, ecommerce-support, developer-workflow, online-business, productivity, tech-guides, ai-automation)',
+    '- suggestedCoverTheme (pick the single BEST realistic photo theme matching the article title so readers immediately understand the topic: inbox-email [Gmail/inbox/email filters], calendar-focus [weekly planning/time-blocking/deep focus], freelance-invoice [proposals/invoices/contracts/pricing], freelance-client [solo freelancer/Upwork/client onboarding], digital-marketing [newsletters/audience/social/campaigns], online-business [SEO/analytics/blog growth/revenue], content-writing [writing/outlines/blogging/research/prompts], student-study [students/exams/NotebookLM/studying], ecommerce-support [online stores/Shopify/customer support/orders], productivity [meeting notes/video calls/admin tasks], developer-workflow [Zapier/Make.com/APIs/visual workflows], ai-security [SynthID/watermarking/fact-checking/AI detection], privacy-security [passwords/2FA/passkeys/backups/security], tech-guides [laptop/desk gear/software setup], ai-automation [AI workflows/team collaboration/smart tools])',
     '- metaDescription (145-158 chars)',
     '- summary (2 crisp, concrete sentences)',
     '- readMinutes (integer 6-9)',
